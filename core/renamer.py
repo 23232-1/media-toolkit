@@ -16,8 +16,7 @@ DEFAULT_RULES = {
     "scene2": "",
     "task": "",
     "date": "",
-    "start_num": 1,
-    "digits": 2,
+    "start_num": "",
 }
 
 
@@ -94,12 +93,22 @@ class RuleStore:
         v = self.current.get(field, default)
         return v if isinstance(v, str) else str(v)
 
-    def get_int(self, field, default, lo=1, hi=999):
-        try:
-            v = int(self.current.get(field, default))
-        except (TypeError, ValueError):
-            v = default
-        return max(lo, min(hi, v))
+    def number_spec(self):
+        """解析起始编号，返回 (起始值, 位数)；留空或非法返回 None（表示不编号）。
+
+        "1" -> (1, 1)，"01" -> (1, 2)，"001" -> (1, 3)。
+        位数由你输入的写法决定，编号递增时保持同样的宽度。
+        """
+        text = self.get("start_num").strip()
+        if not text.isdigit():
+            return None
+        return int(text), len(text)
+
+    def rule_empty(self):
+        """场景 / 任务 / 日期 / 起始编号全空 → 没有任何可用的命名段。"""
+        if any(self.get(k).strip() for k in LIST_FIELDS):
+            return False
+        return not self.date_text() and self.number_spec() is None
 
     def effective_date(self):
         # 留空就表示「不要日期段」，不再回退到今天
@@ -127,25 +136,34 @@ class RuleStore:
         return self.separator().join(self.prefix_parts())
 
 
-def make_new_name(prefix, index, start_num, digits, suffix, sep=" "):
-    num = str(start_num + index).zfill(digits)
-    if sep:
-        return "%s%s%s%s" % (prefix, sep, num, suffix)
-    return "%s%s%s" % (prefix, num, suffix)
+def make_new_name(prefix, index, spec, suffix, sep=" "):
+    """按 prefix + 编号拼新名字；spec 为 None 表示不编号。"""
+    parts = [prefix] if prefix else []
+    if spec is not None:
+        start, width = spec
+        parts.append(str(start + index).zfill(width))
+    body = (sep.join(parts) if sep else "".join(parts))
+    return body + suffix
 
 
 def _display_name(path, is_dir):
     return path.name if is_dir else path.stem
 
 
-def is_already_named(path, prefix, start_num, digits, is_dir=False, sep=" "):
-    """名称是否已经是「前缀 + 分隔符 + 纯数字」形式。"""
+def is_already_named(path, prefix, spec, is_dir=False, sep=" "):
+    """名称是否已经是「前缀 [+ 分隔符 + 纯数字]」形式。
+
+    prefix 是用**当前**分隔符拼出来的，所以分隔符一改，prefix 就对不上，
+    旧分隔符的文件不会被判为「已符合规则」，而会被重新改名成新分隔符。
+    """
     stem = _display_name(Path(path), is_dir)
+    if spec is None:
+        return bool(prefix) and stem == prefix
     head = (prefix + sep) if prefix else ""
     if head and not stem.startswith(head):
         return False
     rest = stem[len(head):]
-    return rest.isdigit() and len(rest) >= digits
+    return rest.isdigit() and len(rest) >= spec[1]
 
 
 class PlanItem:
@@ -173,18 +191,17 @@ def build_plan(targets, store, shuffle=False, skip_named=True):
 
     prefix = store.prefix_text()
     sep = store.separator()
-    start = store.get_int("start_num", 1)
-    digits = store.get_int("digits", 2, 1, 9)
+    spec = store.number_spec()
 
     items = []
     counter = 0
     for p, is_dir in targets:
         old_name = p.name
-        if is_already_named(p, prefix, start, digits, is_dir, sep) and skip_named:
+        if is_already_named(p, prefix, spec, is_dir, sep) and skip_named:
             items.append(PlanItem(p, old_name, "跳过（已符合规则）", True, is_dir))
             continue
         suffix = "" if is_dir else p.suffix
-        new_name = make_new_name(prefix, counter, start, digits, suffix, sep)
+        new_name = make_new_name(prefix, counter, spec, suffix, sep)
         items.append(PlanItem(p, old_name, new_name, False, is_dir))
         counter += 1
     return items, prefix

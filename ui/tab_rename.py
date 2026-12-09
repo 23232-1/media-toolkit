@@ -20,6 +20,7 @@ PATH_CHARS = 58       # 状态栏路径显示的最大字符数
 
 SEP_VALUES = [" ", "-", "_", "", ".", "~"]
 DSEP_VALUES = ["-", "_", " ", "", ".", "/"]
+EMPTY_RULE_HINT = "至少填写一项：场景 / 任务 / 日期 / 起始编号"
 MODE_CHOICES = (("file", "音视频文件"),
                 ("dir", "文件夹"),
                 ("both", "文件和文件夹"))
@@ -45,6 +46,7 @@ class RenameTab(ttk.Frame):
         self.targets = []        # 当前待处理对象 [(Path, is_dir), ...]
         self.source_paths = []   # 用户拖入的原始路径
         self.plan = []
+        self._stale = False   # 曾因必填项缺失清空过预览
 
         self._build()
         self._load_rules_to_ui()
@@ -110,7 +112,7 @@ class RenameTab(ttk.Frame):
                           width=3).grid(row=0, column=3)
 
     def _build_number_grid(self, card):
-        """日期 / 起始编号 / 编号位数 / 分隔符 / 日期分隔符，两列对齐排布。"""
+        """日期 / 起始编号 / 分隔符 / 日期分隔符，两列对齐排布。"""
         grid = ttk.Frame(card)
         grid.pack(fill="x")
         for col, weight in ((0, 0), (1, 1), (2, 0), (3, 1)):
@@ -123,14 +125,12 @@ class RenameTab(ttk.Frame):
             row=0, column=1, columnspan=3, sticky="ew", pady=(0, T.S(7)))
 
         self.var_start = tk.StringVar()
-        self.var_digits = tk.StringVar()
         _label(grid, "起始编号").grid(row=1, column=0, sticky="w", pady=(0, T.S(7)))
-        ttk.Entry(grid, textvariable=self.var_start, width=6, font=T.font(12)).grid(
-            row=1, column=1, sticky="ew", padx=(0, T.S(14)), pady=(0, T.S(7)))
-        _label(grid, "编号位数").grid(row=1, column=2, sticky="w",
-                                     padx=(0, T.S(6)), pady=(0, T.S(7)))
-        ttk.Entry(grid, textvariable=self.var_digits, width=6, font=T.font(12)).grid(
-            row=1, column=3, sticky="ew", pady=(0, T.S(7)))
+        ttk.Entry(grid, textvariable=self.var_start, width=8, font=T.font(12)).grid(
+            row=1, column=1, sticky="ew", padx=(0, T.S(8)), pady=(0, T.S(7)))
+        ttk.Label(grid, text="1 → 1,2,3　01 → 01,02,03　留空不编号",
+                  font=T.font(10), foreground="SystemGrayText").grid(
+            row=1, column=2, columnspan=2, sticky="w", pady=(0, T.S(7)))
 
         self.var_sep = tk.StringVar()
         self.var_dsep = tk.StringVar()
@@ -164,12 +164,19 @@ class RenameTab(ttk.Frame):
                             variable=self.var_mode).pack(side="left", padx=(0, T.S(6)))
 
     def _bind_rule_changes(self):
-        for v in (self.var_date, self.var_start, self.var_digits,
-                  self.var_sep, self.var_dsep):
-            v.trace_add("write", lambda *a: self._refresh_example())
+        for v in (self.var_date, self.var_start, self.var_sep, self.var_dsep):
+            v.trace_add("write", lambda *a: self._on_rule_change())
         for f in renamer.LIST_FIELDS:
-            self.vars[f].trace_add("write", lambda *a: self._refresh_example())
+            self.vars[f].trace_add("write", lambda *a: self._on_rule_change())
         self.var_mode.trace_add("write", lambda *a: self._recollect())
+
+    def _on_rule_change(self):
+        """规则任一字段变化：刷新示例；必填项缺失时清空预览，恢复后重建。"""
+        self._refresh_example()
+        if not self.targets:
+            return
+        if self.store.rule_empty() or self._stale:
+            self._preview(False)
 
     def _recollect(self):
         self._refresh_example()
@@ -256,8 +263,7 @@ class RenameTab(ttk.Frame):
                 self.vars[f].set(self.store.get(f))
                 self.combos[f].configure(values=self.store.options.get(f, []))
             self.var_date.set(self.store.effective_date())
-            self.var_start.set(str(self.store.get_int("start_num", 1)))
-            self.var_digits.set(str(self.store.get_int("digits", 2, 1, 9)))
+            self.var_start.set(self.store.get("start_num"))
             self.var_sep.set(self.store.separator())
             self.var_dsep.set(self.store.date_sep())
         finally:
@@ -270,14 +276,7 @@ class RenameTab(ttk.Frame):
         self.store.current["date"] = self.var_date.get().strip()
         self.store.current["separator"] = self.var_sep.get()
         self.store.current["date_sep"] = self.var_dsep.get()
-        try:
-            self.store.current["start_num"] = max(1, int(self.var_start.get()))
-        except ValueError:
-            self.store.current["start_num"] = 1
-        try:
-            self.store.current["digits"] = max(1, min(9, int(self.var_digits.get())))
-        except ValueError:
-            self.store.current["digits"] = 2
+        self.store.current["start_num"] = self.var_start.get().strip()
 
     def _example_suffix(self):
         """示例后缀：优先用第一个目标的后缀，没有目标时按模式猜。"""
@@ -290,13 +289,19 @@ class RenameTab(ttk.Frame):
         if getattr(self, "_loading", False):
             return
         self._sync_store()
+
+        if self.store.rule_empty():
+            self.lbl_example.configure(text="—", foreground=T.DIM)
+            if hasattr(self, "lbl_sep_hint"):
+                self.lbl_sep_hint.configure(text=EMPTY_RULE_HINT)
+            return
+
         prefix = self.store.prefix_text()
-        start = self.store.get_int("start_num", 1)
-        digits = self.store.get_int("digits", 2, 1, 9)
+        spec = self.store.number_spec()
         sep = self.store.separator()
-        name = renamer.make_new_name(prefix, 0, start, digits,
+        name = renamer.make_new_name(prefix, 0, spec,
                                      self._example_suffix(), sep)
-        self.lbl_example.configure(text=name)
+        self.lbl_example.configure(text=name, foreground=T.ACCENT)
         if hasattr(self, "lbl_sep_hint"):
             self.lbl_sep_hint.configure(
                 text="段间「%s」 · 日期「%s」" % (_visible(sep),
@@ -353,6 +358,7 @@ class RenameTab(ttk.Frame):
         self.targets = []
         self.source_paths = []
         self.plan = []
+        self._stale = False
         self.tree.delete(*self.tree.get_children())
         self.lbl_path.configure(text="")
         self._status("等待选择文件")
@@ -361,6 +367,14 @@ class RenameTab(ttk.Frame):
         if not self.targets:
             return
         self._sync_store()
+
+        if self.store.rule_empty():
+            self.plan = []
+            self._stale = True
+            self.tree.delete(*self.tree.get_children())
+            self._status(EMPTY_RULE_HINT, "warn")
+            return
+
         # regenerate=True 才重新随机排序；改规则时用稳定顺序，避免列表乱跳
         self.plan, prefix = renamer.build_plan(
             self.targets, self.store,
@@ -368,6 +382,7 @@ class RenameTab(ttk.Frame):
             skip_named=self.var_skip.get(),
         )
 
+        self._stale = False
         self.tree.delete(*self.tree.get_children())
         pending = 0
         skipped = 0
@@ -388,10 +403,12 @@ class RenameTab(ttk.Frame):
                 skipped += 1
             else:
                 pending += 1
-        self._status(
-            "前缀「%s」· 已加载 %d 个（文件夹 %d）· 待重命名 %d 个 · 跳过 %d 个"
-            % (prefix, len(self.plan), dirs, pending, skipped)
-        )
+        msg = ("前缀「%s」· 已加载 %d 个（文件夹 %d）· 待重命名 %d 个 · 跳过 %d 个"
+               % (prefix or "（空）", len(self.plan), dirs, pending, skipped))
+        dup = self.store.number_spec() is None and pending > 1
+        if dup:
+            msg += "　·　未填起始编号，%d 个对象会重名" % pending
+        self._status(msg, "warn" if dup else "info")
 
     def _where(self, path):
         """相对最近一个拖入根目录的位置。"""
@@ -406,12 +423,13 @@ class RenameTab(ttk.Frame):
                     rel = os.path.relpath(os.path.dirname(ap), rp)
                     return "" if rel == "." else rel
         except ValueError:  # Windows 上跨盘符算相对路径会抛
-
-            pass
             pass
         return os.path.dirname(str(path))
 
     def _run(self):
+        if self.store.rule_empty():
+            messagebox.showwarning("提示", EMPTY_RULE_HINT)
+            return
         if not self.plan:
             messagebox.showinfo("提示", "请先选择文件并预览")
             return
