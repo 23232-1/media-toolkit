@@ -37,7 +37,7 @@ from ui.tab_duration import DurationTab
 from ui.tab_rename import RenameTab
 
 APP_TITLE = "音视频工具集"
-APP_VER = "v1.3.9"
+APP_VER = "v1.4.0"
 
 
 def _enable_dpi():

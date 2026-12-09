@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import random
 from pathlib import Path
 
@@ -18,6 +19,52 @@ DEFAULT_RULES = {
     "date": "",
     "start_num": "",
 }
+
+
+
+DATE_FIELDS = ("year", "month", "day")
+
+
+def parse_date(text):
+    """把各种写法的日期拆成 (年[, 月[, 日]])，识别不出返回 None。
+
+    完整写法   "2026-11-10" / "2026/11/10" / "2026.11.10" /
+               "2026_11_10" / "2026 11 10" / "2026年11月10日" -> ('2026', '11', '10')
+    年月       "2026-11" / "202611" / "2026年11月"            -> ('2026', '11')
+    年月日连写 "20261110"                                     -> ('2026', '11', '10')
+    月日连写   "1210" / "12-10" / "12月10日"                  -> ('12', '10')
+    只有年份   "2026" / "2026年"                              -> ('2026',)
+    """
+    t = text.strip()
+    if not t:
+        return None
+    groups = re.findall(r"\d+", t)
+    if not groups:
+        return None
+    # 中文/符号分隔的多段：按段判断
+    if len(groups) >= 3:
+        return tuple(groups[:3])
+    if len(groups) == 2:
+        a, b = groups
+        if len(a) == 4:
+            return (a, b)          # 年-月
+        if len(a) <= 2 and len(b) <= 2:
+            return (a, b)          # 月-日
+        return (a, b)
+    g = groups[0]
+    n = len(g)
+    if n == 8:
+        return (g[:4], g[4:6], g[6:])
+    if n == 6:
+        return (g[:4], g[4:])
+    if n == 4:
+        mm, dd = g[:2], g[2:]
+        if 1 <= int(mm) <= 12 and 1 <= int(dd) <= 31:
+            return (mm, dd)        # 1210 -> 12 月 10 日
+        return (g,)                # 2026 -> 年
+    if n == 2:
+        return (g,)                # 两位按「月」处理
+    return None
 
 
 class RuleStore:
@@ -123,7 +170,18 @@ class RuleStore:
         return self.get("date_sep", "-")
 
     def date_text(self):
-        return self.effective_date().replace("-", self.date_sep())
+        """把日期输入规范化成「用日期分隔符拼起来」的形式。
+
+        "202611" -> 2026_11、 "1210" -> 12_10、 "2026年11月10日" -> 2026_11_10；
+        解析不出来就原样保留（只把 - 换成日期分隔符）。
+        """
+        raw = self.effective_date()
+        if not raw:
+            return ""
+        parts = parse_date(raw)
+        if not parts:
+            return raw.replace("-", self.date_sep())
+        return self.date_sep().join(parts)
 
     def prefix_parts(self):
         parts = [self.get(k).strip() for k in LIST_FIELDS if self.get(k).strip()]

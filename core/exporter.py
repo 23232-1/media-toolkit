@@ -12,7 +12,7 @@ ZEBRA = "F5F7FB"
 BORDER = "D6DCE5"
 
 
-def _style_sheet(ws, headers, widths, n_rows, start_row=3):
+def _style_sheet(ws, headers, widths, n_rows, start_row=3, formats=None):
     from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
     from openpyxl.utils import get_column_letter
 
@@ -34,22 +34,20 @@ def _style_sheet(ws, headers, widths, n_rows, start_row=3):
         for c in range(1, len(headers) + 1):
             cell = ws.cell(row=r, column=c)
             cell.border = border
-            v = cell.value
-            if isinstance(v, (int, float)) and not isinstance(v, bool):
-                cell.alignment = Alignment(horizontal="right", vertical="center")
-            else:
-                cell.alignment = Alignment(
-                    horizontal="left", vertical="center", wrap_text=False
-                )
+            cell.alignment = Alignment(horizontal="center", vertical="center",
+                                       wrap_text=False)
             if fill:
                 cell.fill = fill
+            if formats and c in formats:
+                cell.number_format = formats[c]
 
     if widths:
         for i, w in enumerate(widths, start=1):
             ws.column_dimensions[get_column_letter(i)].width = w
 
 
-def export_xlsx(path, title, headers, rows, widths=None, total_row=None, subtitle=None):
+def export_xlsx(path, title, headers, rows, widths=None, total_row=None,
+                subtitle=None, formats=None):
     """导出带样式的 xlsx，返回实际保存路径。"""
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Alignment
@@ -86,9 +84,12 @@ def export_xlsx(path, title, headers, rows, widths=None, total_row=None, subtitl
 
     for r, row in enumerate(rows, start=head_row + 1):
         for i, v in enumerate(row, start=1):
-            ws.cell(row=r, column=i, value=v)
+            cell = ws.cell(row=r, column=i, value=v)
+            if formats and i in formats:
+                cell.number_format = formats[i]
 
-    _style_sheet(ws, headers, widths, len(rows), start_row=head_row)
+    _style_sheet(ws, headers, widths, len(rows), start_row=head_row,
+                 formats=formats)
 
     next_row = head_row + len(rows) + 1
     if total_row:
@@ -100,8 +101,9 @@ def export_xlsx(path, title, headers, rows, widths=None, total_row=None, subtitl
             c = ws.cell(row=next_row, column=i, value=v)
             c.font = bold
             c.fill = fill
-            c.alignment = Alignment(horizontal="right" if i > 1 else "left",
-                                    vertical="center")
+            if formats and i in formats:
+                c.number_format = formats[i]
+            c.alignment = Alignment(horizontal="center", vertical="center")
 
     ws.freeze_panes = ws.cell(row=head_row + 1, column=1)
     if rows:

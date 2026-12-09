@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>音视频工具集 v1.3.9 使用说明</title>
+<title>音视频工具集 v1.4.0 使用说明</title>
 <style>
 :root{
   --bg:#f4f6f9; --panel:#ffffff; --line:#e3e8ef; --text:#1b2430;
@@ -144,14 +144,14 @@ footer{
 
 <header>
   <div class="wrap">
-    <h1>音视频工具集<span class="badge">v1.3.9</span></h1>
+    <h1>音视频工具集<span class="badge">v1.4.0</span></h1>
     <p>面向具身智能数据采集的桌面工具：批量重命名 + MCAP / 音视频时长统计。内置 Python 运行时，目标电脑无需安装任何环境。</p>
     <div class="dl">
-      <a href="https://github.com/23232-1/media-toolkit/releases/download/v1.3.9/media-toolkit-v1.3.9-setup.exe">
+      <a href="https://github.com/23232-1/media-toolkit/releases/download/v1.4.0/media-toolkit-v1.4.0-setup.exe">
         <b>安装版 · 13.3 MB</b>
         <span>Windows 安装向导，创建开始菜单与桌面快捷方式</span>
       </a>
-      <a href="https://github.com/23232-1/media-toolkit/releases/download/v1.3.9/media-toolkit-v1.3.9-portable.zip">
+      <a href="https://github.com/23232-1/media-toolkit/releases/download/v1.4.0/media-toolkit-v1.4.0-portable.zip">
         <b>便携版 · 17.0 MB</b>
         <span>解压即用，不写注册表，可放 U 盘</span>
       </a>
@@ -201,14 +201,14 @@ footer{
 
   <h3>安装版</h3>
   <ol class="steps">
-    <li>双击 <code>media-toolkit-v1.3.9-setup.exe</code></li>
+    <li>双击 <code>media-toolkit-v1.4.0-setup.exe</code></li>
     <li>按向导点「下一步」；默认装在 <code>%LOCALAPPDATA%\Programs\音视频工具集</code>，可改路径</li>
     <li>可选勾选「创建桌面快捷方式」，完成后从开始菜单或桌面启动</li>
   </ol>
 
   <h3>便携版</h3>
   <ol class="steps">
-    <li>把 <code>media-toolkit-v1.3.9-portable.zip</code> 解压到任意目录（建议整目录一起，别只拷 exe）</li>
+    <li>把 <code>media-toolkit-v1.4.0-portable.zip</code> 解压到任意目录（建议整目录一起，别只拷 exe）</li>
     <li>双击目录里的 <code>音视频工具集.exe</code></li>
     <li>卸载＝直接删目录，不残留注册表项</li>
   </ol>
@@ -262,7 +262,7 @@ footer{
   <dl class="kv">
     <dt>一级 / 二级场景</dt><dd>如「园区巡检」「东门」，可编辑下拉框，「保存」记入历史、「删除」移出历史</dd>
     <dt>任务类型</dt><dd>如「例行」「应急」，同样可存历史</dd>
-    <dt>日期</dt><dd>默认今天；<b>留空则结果里不出现日期</b></dd>
+    <dt>日期</dt><dd>默认今天；<b>留空则结果里不出现日期</b>。也可以填短日期：<code>1210</code>、<code>12-10</code>、<code>12月10日</code>（月日），<code>202611</code>、<code>2026-11</code>、<code>2026年11月</code>（年月），<code>20261110</code>（年月日），会按「日期分隔符」重新拼装</dd>
     <dt>起始编号</dt><dd>位数由写法决定：填 <code>1</code> → <code>1,2,3</code>；填 <code>01</code> → <code>01,02,03</code>；填 <code>001</code> → <code>001,002,003</code>；留空则不编号</dd>
     <dt>分隔符</dt><dd>各段之间用什么连接，默认空格</dd>
     <dt>日期分隔符</dt><dd>日期内部用什么连接，默认 <code>-</code></dd>
@@ -368,6 +368,7 @@ footer{
     <li>勾选「读取后自动导出 Excel」，读完自动写一份到 <code>output/</code></li>
     <li>也可手动「导出 Excel / 导出 CSV / 打开输出目录」</li>
     <li>导出文件带表头样式、冻结首行、自动筛选与合计行；目标文件被 Excel 占用时会自动另存带时间戳的副本</li>
+    <li>导出的列序是「文件名 → 时长四列 → 相对路径 → 类型 …」；「时长(时:分:秒)」是 Excel 时间格式，「时长(秒)」取整，「时长(小时)/(分钟)」保留两位小数，整表居中</li>
   </ul>
   <div class="note"><b>时长口径</b>
     普通音视频与资源管理器「时长」列一致；MCAP 取视频通道首帧到末帧的时间差，与该文件
@@ -414,7 +415,7 @@ footer{
 </div>
 
 <footer>
-  音视频工具集 v1.3.9 · 源码与更新日志见 <a href="https://github.com/23232-1/media-toolkit">github.com/23232-1/media-toolkit</a>
+  音视频工具集 v1.4.0 · 源码与更新日志见 <a href="https://github.com/23232-1/media-toolkit">github.com/23232-1/media-toolkit</a>
 </footer>
 
 </body>

@@ -522,44 +522,70 @@ class DurationTab(ttk.Frame):
     # ---------------- 导出 ----------------
     def _export_headers(self):
         return ["序号"] + ["文件夹%d" % (i + 1) for i in range(self.n_dirs)] + [
-            "计入", "文件名", "相对路径", "类型", "通道", "时长(秒)",
-            "时长(时:分:秒)",
-            "时长(小时)", "时长(分钟)", "帧数", "实际FPS",
+            "计入", "文件名",
+            "时长(秒)", "时长(时:分:秒)", "时长(小时)", "时长(分钟)",
+            "相对路径", "类型", "通道", "实际FPS",
             "起始时间", "结束时间", "文件大小", "备注",
         ]
 
     def _export_widths(self):
         return [6] + [17] * self.n_dirs + [
-            6, 24, 46, 9, 22, 11, 17, 12, 13, 10, 10, 13, 13, 11, 26,
+            6, 24, 10, 15, 12, 13, 46, 9, 22, 10, 13, 13, 11, 26,
         ]
+
+    def _export_formats(self):
+        """「时长」四列的 Excel 数字格式，键是 1 起始的列号。"""
+        h = self._export_headers()
+        return {
+            h.index("时长(秒)") + 1: "0",
+            h.index("时长(时:分:秒)") + 1: "[h]:mm:ss",
+            h.index("时长(小时)") + 1: "0.00",
+            h.index("时长(分钟)") + 1: "0.00",
+        }
 
     def _export_rows(self):
         out = []
         for i, r in enumerate(self.rows, 1):
+            dur = r.dur or 0.0
             out.append([i] + self._dir_cells(r.parts) + [
                 "是" if r.counted else "否",
-                r.filename, r.rel_path, KIND_LABEL.get(r.kind, r.kind),
-                r.channel or "",
-                round(r.dur, 3) if r.dur else "",
-                T.fmt_hms(r.dur) if r.dur else "",
-                T.fmt_hours(r.dur) if r.dur else "",
-                T.fmt_minutes(r.dur) if r.dur else "",
-                r.frames or "", ("%.2f" % r.fps) if r.fps else "",
+                r.filename,
+                round(dur) if dur else "",
+                (dur / 86400.0) if dur else "",
+                round(dur / 3600.0, 2) if dur else "",
+                round(dur / 60.0, 2) if dur else "",
+                r.rel_path, KIND_LABEL.get(r.kind, r.kind),
+                r.channel or "", round(r.fps, 2) if r.fps else "",
                 r.t0, r.t1, T.fmt_size(r.size), r.note,
             ])
+        return out
+
+    def _csv_rows(self):
+        """CSV 用文本形式，避免时间/小数丢精度。"""
+        out = []
+        for row in self._export_rows():
+            row = list(row)
+            h = self._export_headers()
+            i = h.index("时长(时:分:秒)")
+            if isinstance(row[i], (int, float)):
+                row[i] = T.fmt_hms(row[i] * 86400.0).split(".")[0]
+            out.append(row)
         return out
 
     def _total_row(self):
         total = getattr(self, "total_duration", None)
         if total is None:
             total = sum((r.dur or 0.0) for r in self.rows if r.counted)
-        n_frames = sum((r.frames or 0) for r in self.rows if r.counted)
         n_used = sum(1 for r in self.rows if r.counted)
         row = ["合计"] + [""] * self.n_dirs + [
             "%d/%d 行" % (n_used, len(self.rows)),
-            "", "", "", "", round(total, 3), T.fmt_hms(total),
-            T.fmt_hours(total), T.fmt_minutes(total),
-            n_frames or "", "", "", "", "", "",
+            "",
+            round(total) if total else "",
+            (total / 86400.0) if total else "",
+            round(total / 3600.0, 2) if total else "",
+            round(total / 60.0, 2) if total else "",
+            "", "", "", "",
+            "", "", "", "",
         ]
         return row + [""] * (len(self._export_headers()) - len(row))
 
@@ -579,6 +605,7 @@ class DurationTab(ttk.Frame):
                 self._export_rows(),
                 widths=self._export_widths(),
                 total_row=self._total_row(),
+                formats=self._export_formats(),
                 subtitle="生成时间 %s  · 共 %d 个文件  · 合计 %s" % (
                     datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                     len(self.files),
@@ -600,7 +627,7 @@ class DurationTab(ttk.Frame):
         os.makedirs(self.output_dir, exist_ok=True)
         path = os.path.join(self.output_dir, "音视频时长统计_%s.csv" % exporter.stamp())
         try:
-            saved = exporter.export_csv(path, self._export_headers(), self._export_rows())
+            saved = exporter.export_csv(path, self._export_headers(), self._csv_rows())
         except Exception as e:
             messagebox.showerror("导出失败", str(e))
             return

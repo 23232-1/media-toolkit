@@ -15,7 +15,8 @@ from . import widgets as W
 # 布局常量（设计像素，实际值按 DPI 缩放）
 LABEL_W = 64          # 规则卡片里标签列的宽度
 LEFT_PANEL_W = 340    # 左侧规则栏的最小宽度（设计像素）
-HEAD_PAD = 20         # 表头按文字测量时预留的左右内边距
+HEAD_PAD = 20          # 表头按文字测量时预留的左右内边距
+FIELD_W = 96          # 日期/编号/分隔符输入框的等宽基准（设计像素）
 PATH_CHARS = 58       # 状态栏路径显示的最大字符数
 
 SEP_VALUES = [" ", "-", "_", "", ".", "~"]
@@ -112,36 +113,39 @@ class RenameTab(ttk.Frame):
                           width=3).grid(row=0, column=3)
 
     def _build_number_grid(self, card):
-        """日期 / 起始编号 / 分隔符 / 日期分隔符，两列对齐排布。"""
+        """日期 / 日期分隔符 一行，起始编号 / 分隔符 一行，四列网格对齐。"""
         grid = ttk.Frame(card)
         grid.pack(fill="x")
-        for col, weight in ((0, 0), (1, 1), (2, 0), (3, 1)):
-            grid.columnconfigure(col, minsize=T.S(LABEL_W) if not weight else 0,
-                                 weight=weight)
+        grid.columnconfigure(0, minsize=T.S(LABEL_W))
+        grid.columnconfigure(1, weight=1, uniform="field", minsize=T.S(FIELD_W))
+        grid.columnconfigure(2, minsize=T.S(LABEL_W))
+        grid.columnconfigure(3, weight=1, uniform="field", minsize=T.S(FIELD_W))
 
+        # 第 1 行：日期 + 日期分隔符
         self.var_date = tk.StringVar()
         _label(grid, "日期").grid(row=0, column=0, sticky="w", pady=(0, T.S(7)))
-        ttk.Entry(grid, textvariable=self.var_date, width=12, font=T.font(12)).grid(
-            row=0, column=1, columnspan=3, sticky="ew", pady=(0, T.S(7)))
-
-        self.var_start = tk.StringVar()
-        _label(grid, "起始编号").grid(row=1, column=0, sticky="w", pady=(0, T.S(7)))
-        ttk.Entry(grid, textvariable=self.var_start, width=8, font=T.font(12)).grid(
-            row=1, column=1, sticky="ew", padx=(0, T.S(8)), pady=(0, T.S(7)))
-        ttk.Label(grid, text="1 → 1,2,3　01 → 01,02,03　留空不编号",
-                  font=T.font(10), foreground="SystemGrayText").grid(
-            row=1, column=2, columnspan=2, sticky="w", pady=(0, T.S(7)))
-
-        self.var_sep = tk.StringVar()
+        ttk.Entry(grid, textvariable=self.var_date, width=10,
+                  font=T.font(12)).grid(
+            row=0, column=1, sticky="ew", padx=(0, T.S(4)), pady=(0, T.S(7)))
+        _label(grid, "日期分隔符").grid(row=0, column=2, sticky="w",
+                                       padx=(0, T.S(6)), pady=(0, T.S(7)))
         self.var_dsep = tk.StringVar()
-        _label(grid, "分隔符").grid(row=2, column=0, sticky="w")
-        self.cb_sep = ttk.Combobox(grid, textvariable=self.var_sep, width=6,
-                                   font=T.font(12), values=SEP_VALUES)
-        self.cb_sep.grid(row=2, column=1, sticky="ew", padx=(0, T.S(14)))
-        _label(grid, "日期分隔符").grid(row=2, column=2, sticky="w", padx=(0, T.S(6)))
         self.cb_dsep = ttk.Combobox(grid, textvariable=self.var_dsep, width=6,
                                     font=T.font(12), values=DSEP_VALUES)
-        self.cb_dsep.grid(row=2, column=3, sticky="ew")
+        self.cb_dsep.grid(row=0, column=3, sticky="ew",
+                          padx=(0, T.S(4)), pady=(0, T.S(7)))
+
+        # 第 2 行：起始编号 + 分隔符
+        self.var_start = tk.StringVar()
+        _label(grid, "起始编号").grid(row=1, column=0, sticky="w")
+        ttk.Entry(grid, textvariable=self.var_start, width=10,
+                  font=T.font(12)).grid(
+            row=1, column=1, sticky="ew", padx=(0, T.S(4)))
+        _label(grid, "分隔符").grid(row=1, column=2, sticky="w", padx=(0, T.S(6)))
+        self.var_sep = tk.StringVar()
+        self.cb_sep = ttk.Combobox(grid, textvariable=self.var_sep, width=6,
+                                   font=T.font(12), values=SEP_VALUES)
+        self.cb_sep.grid(row=1, column=3, sticky="ew", padx=(0, T.S(4)))
 
     def _build_example(self, card):
         ttk.Label(card, text="命名示例").pack(anchor="w")
