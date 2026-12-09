@@ -1,0 +1,621 @@
+# -*- coding: utf-8 -*-
+"""音视频时长统计标签页（MCAP / 视频 / 音频）。"""
+
+import datetime
+import os
+import queue
+import threading
+import tkinter as tk
+import tkinter.font as tkfont
+from tkinter import ttk, messagebox
+
+from core import exporter
+from core.media_probe import (MEDIA_EXTS, MCAP_EXT, kind_of, probe_media_batch)
+from core.mcap_reader import read_mcap
+from . import theme as T
+from . import widgets as W
+
+MAX_DIRS = 4
+
+KIND_LABEL = {"mcap": "录制包", "video": "视频", "audio": "音频"}
+
+
+def _fit_heading(widths, heads):
+    """把每列宽度撑到至少放得下表头文字，避免标题被截断。"""
+    try:
+        hf = tkfont.Font(font=T.font(11, bold=True))
+    except Exception:
+        return widths
+    out = dict(widths)
+    for c, txt in heads.items():
+        if c not in out:
+            continue
+        need = hf.measure(txt) + T.S(14)
+        if need > out[c]:
+            out[c] = need
+    return out
+
+
+
+class Row:
+    __slots__ = ("parts", "filename", "rel_path", "kind", "channel",
+                 "dur", "frames", "fps", "t0", "t1", "size", "note", "path",
+                 "counted")
+
+    def __init__(self, parts, filename, rel_path, kind, channel="", dur=0.0,
+                 frames=None, fps=None, t0="", t1="", size=0, note="", path=""):
+        self.parts = parts
+        self.filename = filename
+        self.rel_path = rel_path
+        self.kind = kind
+        self.channel = channel
+        self.dur = dur
+        self.frames = frames
+        self.fps = fps
+        self.t0 = t0
+        self.t1 = t1
+        self.size = size
+        self.note = note
+        self.path = path
+        self.counted = True
+
+
+class DurationTab(ttk.Frame):
+    def __init__(self, master, output_dir):
+        super().__init__(master, padding=T.S(10))
+        self.output_dir = output_dir
+        self.rows = []
+        self.files = []           # [(path, parts)]
+        self.total_duration = 0.0  # 按「计入」行累加的总时长
+        self.merged_chan = 0
+        self.merged_views = 0
+        self._last_msg = ""
+        self.n_dirs = 1
+        self._q = queue.Queue()
+        self._worker = None
+        self.var_auto = tk.BooleanVar(value=True)
+        self.var_dedup = tk.BooleanVar(value=True)
+
+        self._build()
+        self.after(120, self._poll)
+
+    # ---------------- 构建 ----------------
+    def _build(self):
+        outer = ttk.Frame(self)
+        self.rowconfigure(0, weight=1)
+        self.columnconfigure(0, weight=1)
+        outer.grid(row=0, column=0, sticky="nsew")
+        outer.columnconfigure(0, weight=1)
+        outer.rowconfigure(2, weight=1)
+
+        self.drop = W.DropZone(
+            outer,
+            "把文件夹或文件拖到这里",
+            "支持 .mcap 录制包与 mp4 / mov / mkv / mp3 / wav / flac 等音视频，可批量",
+            self._on_paths,
+        )
+        self.drop.grid(row=0, column=0, sticky="ew", pady=(0, T.S(10)))
+
+        bar = ttk.Frame(outer)
+        bar.grid(row=1, column=0, sticky="ew", pady=(0, T.S(8)))
+        W.make_button(bar, "清空", self._clear).pack(side="left")
+        W.make_button(bar, "导出 Excel", self._export_excel).pack(
+            side="left", padx=(T.S(6), 0))
+        W.make_button(bar, "导出 CSV", self._export_csv).pack(
+            side="left", padx=(T.S(6), 0))
+        W.make_button(bar, "打开输出目录", self._open_output).pack(
+            side="left", padx=(T.S(6), 0))
+        ttk.Frame(bar).pack(side="left", fill="x", expand=True)
+        W.make_check(bar, "多视角视频只计一次", self.var_dedup).pack(
+            side="left", padx=(0, T.S(14)))
+        W.make_check(bar, "读取后自动导出 Excel", self.var_auto).pack(side="left")
+
+        self._build_status(outer)
+        self._build_stats(outer)
+        self._build_table(outer)
+
+    def _build_table(self, outer):
+        card = ttk.Frame(outer, relief="groove", borderwidth=1)
+        card.grid(row=2, column=0, sticky="nsew")
+        self.tree = ttk.Treeview(card, show="headings", selectmode="browse")
+        self.tree.tag_configure("mcap", foreground="#1d4ed8")
+        self.tree.tag_configure("video", foreground=T.TEXT)
+        self.tree.tag_configure("audio", foreground="#7c3aed")
+        self.tree.tag_configure("bad", foreground=T.ERR)
+        W.setup_tree(self.tree)
+        self.tree.bind("<Double-1>", self._on_tree_double)
+        self.tree.pack(side="left", fill="both", expand=True)
+        self._build_columns(1)
+
+    def _build_stats(self, outer):
+        self.stats = ttk.Frame(outer)
+        self.stats.grid(row=3, column=0, sticky="ew", pady=(T.S(8), 0))
+
+        defs = [
+            ("total", "总时长", "0:00:00"),
+            ("hours", "总时长(小时)", "0.00"),
+            ("minutes", "总时长(分钟)", "0.00"),
+            ("files", "文件数", "0"),
+            ("secs", "总秒数", "0"),
+        ]
+        self.cards = {}
+        ttk.Frame(self.stats).pack(side="left", fill="x", expand=True)
+        for i, (key, label, initial) in enumerate(defs):
+            card = W.StatCard(self.stats, label=label, initial=initial,
+                              value_size=18)
+            card.pack(side="left", padx=(0 if i == 0 else T.S(8), 0))
+            self.cards[key] = card
+        ttk.Frame(self.stats).pack(side="left", fill="x", expand=True)
+
+    def _build_status(self, outer):
+        bar = ttk.Frame(outer)
+        bar.grid(row=4, column=0, sticky="ew", pady=(T.S(6), 0))
+        self.lbl_status = ttk.Label(bar, text="等待选择文件")
+        self.lbl_status.pack(side="left")
+        self.bar = ttk.Progressbar(bar, mode="determinate", length=T.S(140))
+
+    # ---------------- 列 ----------------
+    def _build_columns(self, n_dirs):
+        self.n_dirs = max(1, n_dirs)
+        cols = ["idx", "count"]
+        for i in range(self.n_dirs):
+            cols.append("d%d" % i)
+        cols += ["file", "kind", "channel", "dur", "hms", "hours", "minutes",
+                 "frames", "fps", "t0", "t1", "size", "note"]
+        self.columns = cols
+
+        widths = {"idx": 46, "count": 54, "file": 185, "kind": 72,
+                  "channel": 232, "dur": 92,
+                  "hms": 100, "hours": 68, "minutes": 70, "frames": 72, "fps": 62,
+                  "t0": 122, "t1": 122, "size": 78, "note": 90}
+        for i in range(self.n_dirs):
+            widths["d%d" % i] = 212
+
+        heads = {"idx": "#", "count": "计入", "file": "文件名", "kind": "类型",
+                 "channel": "通道",
+                 "dur": "时长(秒)",
+                 "hms": "时:分:秒", "hours": "小时",
+                 "minutes": "分钟", "frames": "帧数", "fps": "FPS",
+                 "t0": "起始", "t1": "结束", "size": "大小", "note": "备注"}
+        for i in range(self.n_dirs):
+            heads["d%d" % i] = "文件夹%d" % (i + 1)
+        widths = _fit_heading(widths, heads)
+
+        self.tree.configure(columns=cols)
+        # 次要列默认收起，窗口较窄时也能一屏看完主要信息
+        self.tree["displaycolumns"] = [c for c in cols if c not in ("size", "note")]
+        for c in cols:
+            anchor = "center"
+            # 长文本列吸收多余宽度，短列保持固定，窗口变窄时改为横向滚动
+            stretch = (c == "note" or c == "file" or c == "channel"
+                       or c.startswith("d"))
+            self.tree.heading(c, text=heads[c], anchor=anchor)
+            self.tree.column(c, width=widths[c], minwidth=widths[c],
+                             anchor=anchor, stretch=stretch)
+        self.tree.delete(*self.tree.get_children())
+
+    # ---------------- 展开 ----------------
+    def _expand(self, paths):
+        items = []
+        seen = set()
+        for raw in paths:
+            p = os.path.abspath(raw)
+            if os.path.isdir(p):
+                base = os.path.basename(p.rstrip("\\/"))
+                for root, dirs, files in os.walk(p):
+                    dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                    for f in sorted(files):
+                        low = f.lower()
+                        if low.endswith(MCAP_EXT) or os.path.splitext(low)[1] in MEDIA_EXTS:
+                            full = os.path.join(root, f)
+                            key = full.lower()
+                            if key in seen:
+                                continue
+                            seen.add(key)
+                            rel = os.path.relpath(root, p)
+                            chain = [base] if rel in (".", "") else [base] + rel.split(os.sep)
+                            items.append((full, chain))
+            elif os.path.splitext(p)[1].lower() in MEDIA_EXTS or p.lower().endswith(MCAP_EXT):
+                parent = os.path.basename(os.path.dirname(p)) or "根目录"
+                key = p.lower()
+                if key not in seen:
+                    seen.add(key)
+                    items.append((p, [parent]))
+        return items
+
+    def _on_paths(self, paths):
+        items = self._expand(paths)
+        if not items:
+            self._status("没有找到可识别的文件（.mcap / 音视频）", "warn")
+            return
+        self.files = items
+        depth = max(len(parts) for _, parts in items)
+        self._build_columns(max(1, min(depth, MAX_DIRS)))
+        self._start()
+
+    def _clear(self):
+        self.rows = []
+        self.files = []
+        self.total_duration = 0.0
+        self.merged_chan = 0
+        self.merged_views = 0
+        self._last_msg = ""
+        self.tree.delete(*self.tree.get_children())
+        self._update_stats(0, 0, 0, 0, 0)
+        self._status("等待选择文件")
+        self.bar.pack_forget()
+
+    # ---------------- 读取 ----------------
+    def _start(self):
+        if self._worker and self._worker.is_alive():
+            messagebox.showinfo("提示", "正在读取中，请稍候")
+            return
+        self.tree.delete(*self.tree.get_children())
+        self.rows = []
+        self.total_duration = 0.0
+        self._status("正在读取 %d 个文件…" % len(self.files))
+        self.bar.configure(value=0, maximum=max(1, len(self.files)))
+        self.bar.pack(side="right")
+        self._worker = threading.Thread(target=self._run, daemon=True)
+        self._worker.start()
+
+    def _run(self):
+        items = list(self.files)
+        media = [(p, parts) for p, parts in items if kind_of(p) in ("video", "audio")]
+        mcaps = [(p, parts) for p, parts in items if kind_of(p) == "mcap"]
+        total = len(items)
+        done = 0
+
+        # 1) 普通音视频批量
+        if media:
+            paths = [p for p, _ in media]
+            durs = {}
+            try:
+                durs = probe_media_batch(paths)
+            except Exception:
+                durs = {}
+            for p, parts in media:
+                d = durs.get(p, 0.0)
+                self._q.put(("row", self._media_row(p, parts, d)))
+                done += 1
+                self._q.put(("prog", done, total))
+
+        # 2) MCAP 逐个
+        for p, parts in mcaps:
+            try:
+                res = read_mcap(p)
+            except Exception:
+                res = None
+            if res is None:
+                self._q.put(("row", self._mcap_error_row(p, parts, "读取失败")))
+            else:
+                for r in self._mcap_rows(p, parts, res):
+                    self._q.put(("row", r))
+            done += 1
+            self._q.put(("prog", done, total))
+
+        self._q.put(("done", None, None))
+
+    def _media_row(self, path, parts, dur):
+        kind = kind_of(path)
+        return Row(parts, os.path.basename(path), self._rel(parts, path), kind,
+                   "", dur, None, None, "", "", _size(path),
+                   "" if dur > 0 else "未读取到时长", path=path)
+
+    def _mcap_error_row(self, path, parts, note):
+        return Row(parts, os.path.basename(path), self._rel(parts, path), "mcap",
+                   "", 0.0, None, None, "", "", _size(path), note, path=path)
+
+    def _mcap_rows(self, path, parts, res):
+        size = getattr(res, "size", 0) or _size(path)
+        if getattr(res, "error", None):
+            return [self._mcap_error_row(path, parts, res.error)]
+        videos = getattr(res, "videos", [])
+        if not videos:
+            return [Row(parts, os.path.basename(path), self._rel(parts, path),
+                        "mcap", "-", getattr(res, "span", 0.0), None, None,
+                        "", "", size, "无视频通道", path=path)]
+        out = []
+        for ch in videos:
+            out.append(Row(
+                parts, os.path.basename(path), self._rel(parts, path), "mcap",
+                getattr(ch, "topic", ""), getattr(ch, "duration", 0.0),
+                getattr(ch, "count", None), getattr(ch, "fps", None),
+                T.fmt_time_ns(getattr(ch, "t0", 0)),
+                T.fmt_time_ns(getattr(ch, "t1", 0)),
+                size, "", path=path,
+            ))
+        return out
+
+    def _rel(self, parts, path):
+        name = os.path.basename(path)
+        if len(parts) <= MAX_DIRS:
+            return os.path.join(*parts, name) if parts else name
+        head = list(parts[:MAX_DIRS - 1])
+        tail = os.path.join(*parts[MAX_DIRS - 1:])
+        return os.path.join(*head, tail, name)
+
+    def _dir_cells(self, parts):
+        cells = list(parts)
+        if len(cells) > MAX_DIRS:
+            head = cells[:MAX_DIRS - 1]
+            tail = "/".join(cells[MAX_DIRS - 1:])
+            cells = head + [tail]
+        while len(cells) < self.n_dirs:
+            cells.append("")
+        return cells
+
+    # ---------------- 队列 ----------------
+    def _poll(self):
+        try:
+            while True:
+                item = self._q.get_nowait()
+                kind = item[0]
+                a = item[1] if len(item) > 1 else None
+                b = item[2] if len(item) > 2 else None
+                if kind == "row":
+                    self._add_row(a)
+                elif kind == "prog":
+                    self.bar.configure(value=a, maximum=max(1, b))
+                elif kind == "done":
+                    self._finish()
+        except queue.Empty:
+            pass
+        self.after(80, self._poll)
+
+    def _add_row(self, row):
+        self.rows.append(row)
+        cells = ["", "✓"] + self._dir_cells(row.parts) + [
+            row.filename,
+            KIND_LABEL.get(row.kind, row.kind),
+            row.channel or "-",
+            T.fmt_secs(row.dur) if row.dur else "-",
+            T.fmt_hms(row.dur) if row.dur else "-",
+            T.fmt_hours(row.dur) if row.dur else "-",
+            T.fmt_minutes(row.dur) if row.dur else "-",
+            str(row.frames) if row.frames else "-",
+            ("%.2f" % row.fps) if row.fps else "-",
+            row.t0 or "-",
+            row.t1 or "-",
+            T.fmt_size(row.size),
+            row.note,
+        ]
+        tag = "bad" if (row.dur <= 0 and row.kind != "mcap") else row.kind
+        self.tree.insert("", "end", values=cells, tags=(tag,))
+
+    def _finish(self):
+        self._apply_auto_dedup()
+        self._refresh_totals()
+        self.bar.pack_forget()
+
+        if self.var_auto.get() and self.rows:
+            path = self._export_excel(silent=True)
+            if path:
+                self._status(self._msg_line() + "  ·  已导出 "
+                             + os.path.basename(path), "ok")
+
+    def _media_group_indices(self):
+        """把普通视频/音频按「上级目录 + 时长档（0.5 秒）」分组，返回行下标。"""
+        groups = {}
+        for i, r in enumerate(self.rows):
+            if r.kind not in ("video", "audio"):
+                continue
+            p = os.path.abspath(r.path or r.rel_path)
+            parent = os.path.dirname(p)
+            grand = os.path.dirname(parent)
+            bucket = int(round((r.dur or 0.0) * 2))
+            groups.setdefault((os.path.normcase(grand), bucket), []).append(i)
+        return groups
+
+    def _apply_auto_dedup(self):
+        """按自动规则预置每行的「计入」状态，用户之后双击可以改。"""
+        for r in self.rows:
+            r.counted = True
+        self.merged_chan = 0
+        self.merged_views = 0
+        if not self.rows:
+            return
+
+        # 1) MCAP：同一文件的多个视频通道时间完全重叠，只留时长最长的一行
+        by_file = {}
+        for i, r in enumerate(self.rows):
+            if r.kind != "mcap":
+                continue
+            by_file.setdefault(os.path.normcase(r.path or r.rel_path), []).append(i)
+        for idxs in by_file.values():
+            if len(idxs) > 1:
+                best = max(idxs, key=lambda i: self.rows[i].dur or 0.0)
+                for i in idxs:
+                    self.rows[i].counted = (i == best)
+                self.merged_chan += len(idxs) - 1
+
+        # 2) 散装多视角视频：上层目录相同、时长相近、分散在不同子目录的只留一行
+        if not self.var_dedup.get():
+            return
+        for idxs in self._media_group_indices().values():
+            if len(idxs) < 2:
+                continue
+            parents = set()
+            for i in idxs:
+                p = os.path.abspath(self.rows[i].path or self.rows[i].rel_path)
+                parents.add(os.path.normcase(os.path.dirname(p)))
+            if len(parents) > 1:
+                best = max(idxs, key=lambda i: self.rows[i].dur or 0.0)
+                for i in idxs:
+                    self.rows[i].counted = (i == best)
+                self.merged_views += len(idxs) - 1
+
+    def _refresh_totals(self):
+        """按每行的「计入」状态重算合计，并刷新表格、卡片、状态栏。"""
+        total = sum((r.dur or 0.0) for r in self.rows if r.counted)
+        self.total_duration = total
+
+        n_files = len(self.files)
+        n_video = len({os.path.normcase(r.path or r.rel_path)
+                       for r in self.rows if r.kind == "video"})
+        n_audio = len({os.path.normcase(r.path or r.rel_path)
+                       for r in self.rows if r.kind == "audio"})
+        n_mcap = len({os.path.normcase(r.path or r.rel_path)
+                      for r in self.rows if r.kind == "mcap"})
+        self._update_stats(total, n_files, n_video, n_audio, n_mcap)
+
+        for i, iid in enumerate(self.tree.get_children()):
+            if i >= len(self.rows):
+                break
+            row = self.rows[i]
+            vals = list(self.tree.item(iid, "values"))
+            if len(vals) > 1:
+                vals[0] = str(i + 1)
+                vals[1] = "✓" if row.counted else "✗"
+                self.tree.item(iid, values=vals)
+
+        notes = []
+        if self.merged_chan:
+            notes.append("%d 通道计一次" % self.merged_chan)
+        if self.merged_views:
+            notes.append("%d 个视角计一次" % self.merged_views)
+        excluded = sum(1 for r in self.rows if not r.counted)
+        if excluded:
+            notes.append("%d 行未计入" % excluded)
+        extra = (" · " + "，".join(notes)) if notes else ""
+
+        msg = ("完成 %d 个文件%s · 合计 %s（%s 小时 / %s 分钟）" % (
+            n_files, extra,
+            T.fmt_hms(total).split(".")[0], T.fmt_hours(total), T.fmt_minutes(total)))
+        self._last_msg = msg
+        self._status(self._msg_line(), "ok")
+
+    def _msg_line(self):
+        return self._last_msg
+
+    def _on_tree_double(self, event):
+        """双击「计入」列，切换该行是否参与合计。"""
+        item = self.tree.identify_row(event.y)
+        col = self.tree.identify_column(event.x)
+        if not item or not col:
+            return
+        try:
+            cidx = int(col[1:]) - 1
+        except ValueError:
+            return
+        if not (0 <= cidx < len(self.columns)) or self.columns[cidx] != "count":
+            return
+        i = self.tree.index(item)
+        if not (0 <= i < len(self.rows)):
+            return
+        self.rows[i].counted = not self.rows[i].counted
+        self._refresh_totals()
+
+    def _update_stats(self, total, n_files, n_video, n_audio, n_mcap):
+        # 卡片里只显示到秒，毫秒留在表格与导出文件里
+        self.cards["total"].set(T.fmt_hms(total).split(".")[0])
+        self.cards["hours"].set(T.fmt_hours(total))
+        self.cards["minutes"].set(T.fmt_minutes(total))
+        self.cards["files"].set(str(n_files))
+        self.cards["secs"].set("%.0f" % float(total or 0))
+
+
+    def _status(self, text, kind="info"):
+        self.lbl_status.configure(
+            text=text, foreground=T.STATUS_COLORS.get(kind, "SystemGrayText"))
+
+    # ---------------- 导出 ----------------
+    def _export_headers(self):
+        return ["序号"] + ["文件夹%d" % (i + 1) for i in range(self.n_dirs)] + [
+            "计入", "文件名", "相对路径", "类型", "通道", "时长(秒)",
+            "时长(时:分:秒)",
+            "时长(小时)", "时长(分钟)", "帧数", "实际FPS",
+            "起始时间", "结束时间", "文件大小", "备注",
+        ]
+
+    def _export_widths(self):
+        return [6] + [17] * self.n_dirs + [
+            6, 24, 46, 9, 22, 11, 17, 12, 13, 10, 10, 13, 13, 11, 26,
+        ]
+
+    def _export_rows(self):
+        out = []
+        for i, r in enumerate(self.rows, 1):
+            out.append([i] + self._dir_cells(r.parts) + [
+                "是" if r.counted else "否",
+                r.filename, r.rel_path, KIND_LABEL.get(r.kind, r.kind),
+                r.channel or "",
+                round(r.dur, 3) if r.dur else "",
+                T.fmt_hms(r.dur) if r.dur else "",
+                T.fmt_hours(r.dur) if r.dur else "",
+                T.fmt_minutes(r.dur) if r.dur else "",
+                r.frames or "", ("%.2f" % r.fps) if r.fps else "",
+                r.t0, r.t1, T.fmt_size(r.size), r.note,
+            ])
+        return out
+
+    def _total_row(self):
+        total = getattr(self, "total_duration", None)
+        if total is None:
+            total = sum((r.dur or 0.0) for r in self.rows if r.counted)
+        n_frames = sum((r.frames or 0) for r in self.rows if r.counted)
+        n_used = sum(1 for r in self.rows if r.counted)
+        row = ["合计"] + [""] * self.n_dirs + [
+            "%d/%d 行" % (n_used, len(self.rows)),
+            "", "", "", "", round(total, 3), T.fmt_hms(total),
+            T.fmt_hours(total), T.fmt_minutes(total),
+            n_frames or "", "", "", "", "", "",
+        ]
+        return row + [""] * (len(self._export_headers()) - len(row))
+
+    def _export_excel(self, silent=False):
+        if not self.rows:
+            if not silent:
+                messagebox.showinfo("提示", "还没有可导出的数据")
+            return None
+        os.makedirs(self.output_dir, exist_ok=True)
+        name = "音视频时长统计_%s.xlsx" % exporter.stamp()
+        path = os.path.join(self.output_dir, name)
+        try:
+            saved = exporter.export_xlsx(
+                path,
+                "音视频时长统计",
+                self._export_headers(),
+                self._export_rows(),
+                widths=self._export_widths(),
+                total_row=self._total_row(),
+                subtitle="生成时间 %s  · 共 %d 个文件  · 合计 %s" % (
+                    datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    len(self.files),
+                    T.fmt_hms(getattr(self, "total_duration", 0.0))),
+            )
+        except Exception as e:
+            self._status("导出失败：%s" % e, "error")
+            if not silent:
+                messagebox.showerror("导出失败", str(e))
+            return None
+        if not silent:
+            self._status("已导出 " + os.path.basename(saved), "ok")
+        return saved
+
+    def _export_csv(self):
+        if not self.rows:
+            messagebox.showinfo("提示", "还没有可导出的数据")
+            return
+        os.makedirs(self.output_dir, exist_ok=True)
+        path = os.path.join(self.output_dir, "音视频时长统计_%s.csv" % exporter.stamp())
+        try:
+            saved = exporter.export_csv(path, self._export_headers(), self._export_rows())
+        except Exception as e:
+            messagebox.showerror("导出失败", str(e))
+            return
+        self._status("已导出 " + os.path.basename(saved), "ok")
+
+    def _open_output(self):
+        os.makedirs(self.output_dir, exist_ok=True)
+        try:
+            os.startfile(self.output_dir)
+        except Exception:
+            pass
+
+
+def _size(path):
+    try:
+        return os.path.getsize(path)
+    except Exception:
+        return 0

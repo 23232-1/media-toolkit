@@ -1,0 +1,21 @@
+# 运行期依赖（由 pip / _fetch_libs 安装，不入库）
+libs/
+
+# 构建产物
+dist/
+build/_work/
+build/payload.zip
+release/*.exe
+release/*.zip
+
+# 运行期生成
+output/
+config.json
+error.log
+__pycache__/
+*.pyc
+*.xlsx
+
+# 含本地路径的截图（不入库）
+preview_setup_*.png
+preview_multicam.png
