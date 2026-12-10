@@ -19,3 +19,7 @@ __pycache__/
 # 含本地路径的截图（不入库）
 preview_setup_*.png
 preview_multicam.png
+
+# 临时调试脚本
+_*.py
+_*.png

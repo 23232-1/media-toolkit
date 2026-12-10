@@ -9,7 +9,9 @@
 import os
 import platform
 import sys
+import threading
 import traceback
+import webbrowser
 
 FROZEN = getattr(sys, "frozen", False)
 if FROZEN:
@@ -32,13 +34,14 @@ except Exception:
     _BASE = tk.Tk
     DND_OK = False
 
+from core import updater
 from ui import theme as T
 from ui import widgets as W
 from ui.tab_duration import DurationTab
 from ui.tab_rename import RenameTab
 
 APP_TITLE = "音视频工具集"
-APP_VER = "v1.4.2"
+APP_VER = "v1.5.0"
 
 
 def _windows_note():
@@ -161,10 +164,59 @@ class App(_BASE):
         m_help = tk.Menu(menubar, tearoff=0)
         m_help.add_command(label="使用说明", command=self._open_manual)
         m_help.add_separator()
+        m_help.add_command(label="检查更新…", command=self._check_update)
+        m_help.add_separator()
         m_help.add_command(label="关于", command=self._about)
         menubar.add_cascade(label="帮助", menu=m_help)
 
         self.configure(menu=menubar)
+
+    # ---------------------------------------------------------- 检查更新
+    def _check_update(self):
+        """后台查询最新版本，结果回到主线程提示。"""
+        if getattr(self, "_checking", False):
+            return
+        self._checking = True
+        threading.Thread(target=self._update_worker, daemon=True).start()
+
+    def _update_worker(self):
+        try:
+            info = updater.check(APP_VER)
+        except Exception as e:                      # 兜底：绝不让线程崩掉
+            info = {"ok": False, "error": "检查失败（%s）" % type(e).__name__}
+        self.after(0, lambda: self._update_done(info))
+
+    def _update_done(self, info):
+        self._checking = False
+        if not info.get("ok"):
+            messagebox.showwarning(
+                "检查更新",
+                "暂时无法检查更新：%s\n\n"
+                "这台电脑可能没有外网，或网络受限。\n"
+                "不影响程序使用，需要新版时可以手动到下载页面获取。"
+                % info.get("error", "未知原因"),
+                parent=self)
+            return
+        latest = info.get("version") or "?"
+        if not info.get("newer"):
+            messagebox.showinfo("检查更新", "已是最新版本 %s。" % APP_VER,
+                                parent=self)
+            return
+
+        notes = (info.get("notes") or "").strip()
+        if len(notes) > 700:
+            notes = notes[:700].rstrip() + "…"
+        lines = ["发现新版本 %s" % latest, "", "当前版本：%s" % APP_VER]
+        if info.get("published"):
+            lines.append("发布时间：%s" % info["published"])
+        if notes:
+            lines += ["", "更新说明：", notes]
+        lines += ["", "是否打开下载页面？"]
+        if messagebox.askyesno("检查更新", "\n".join(lines), parent=self):
+            try:
+                webbrowser.open(info.get("url") or updater.FALLBACK)
+            except Exception:
+                pass
 
     def _open_manual(self):
         """打开程序目录下的使用说明；找不到就提示。"""
@@ -190,7 +242,7 @@ class App(_BASE):
         messagebox.showinfo(
             "关于",
             "%s %s\n\n批量重命名  ·  MCAP / 音视频时长统计\n\n"
-            "纯本地运行，不联网、不上传任何文件。\n\n"
+            "纯本地处理，不上传任何文件。\n仅在手动点「检查更新」时访问 GitHub 查询版本号。\n\n"
             "运行环境：%s\nPython：%s"
             % (APP_TITLE, APP_VER, _win_label(), platform.python_version()),
         )
