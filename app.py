@@ -38,7 +38,7 @@ from ui.tab_duration import DurationTab
 from ui.tab_rename import RenameTab
 
 APP_TITLE = "音视频工具集"
-APP_VER = "v1.4.1"
+APP_VER = "v1.4.2"
 
 
 def _windows_note():
@@ -159,10 +159,32 @@ class App(_BASE):
         menubar.add_cascade(label="文件", menu=m_file)
 
         m_help = tk.Menu(menubar, tearoff=0)
+        m_help.add_command(label="使用说明", command=self._open_manual)
+        m_help.add_separator()
         m_help.add_command(label="关于", command=self._about)
         menubar.add_cascade(label="帮助", menu=m_help)
 
         self.configure(menu=menubar)
+
+    def _open_manual(self):
+        """打开程序目录下的使用说明；找不到就提示。"""
+        candidates = [
+            os.path.join(HERE, "使用说明.html"),
+            os.path.join(HERE, "使用说明.HTML"),
+            os.path.join(HERE, "release", "使用说明.html"),
+        ]
+        for path in candidates:
+            if os.path.exists(path):
+                try:
+                    os.startfile(path)
+                except Exception as e:
+                    messagebox.showwarning("打开失败", "无法打开使用说明：\n%s" % e,
+                                           parent=self)
+                return
+        messagebox.showinfo(
+            "使用说明",
+            "未找到「使用说明.html」。\n\n已查找：\n%s" % "\n".join(candidates),
+            parent=self)
 
     def _about(self):
         messagebox.showinfo(

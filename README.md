@@ -1,4 +1,4 @@
-# 音视频工具集 v1.4.1
+# 音视频工具集 v1.4.2
 
 面向**具身智能数据采集**的桌面辅助工具。一次采集往往产出几百个 MCAP 录制包、
 成堆的相机原始视频（单目、双目、四目、六目不等），散落在「项目 / 采集人 / 日期 / 场次」这样的多级目录里。
@@ -214,8 +214,8 @@ python -m pip install mcap tkinterdnd2 zstandard lz4 openpyxl
 
 | 文件 | 大小 | 说明 |
 | --- | --- | --- |
-| `media-toolkit-v1.4.1-setup.exe` | 13.3 MB | 标准 Windows 安装向导（Inno Setup），带开始菜单与卸载项；支持 `/VERYSILENT` 静默安装 |
-| `media-toolkit-v1.4.1-portable.zip` | 17.0 MB | 解压即用，不写注册表；整个目录一起拷贝 |
+| `media-toolkit-v1.4.2-setup.exe` | 13.3 MB | 标准 Windows 安装向导（Inno Setup），带开始菜单与卸载项；支持 `/VERYSILENT` 静默安装 |
+| `media-toolkit-v1.4.2-portable.zip` | 17.0 MB | 解压即用，不写注册表；整个目录一起拷贝 |
 
 详见 `release/分发说明.md`（含静默安装/卸载命令、杀毒软件提示、重新打包步骤）；
 面向使用者的图文教程见 `release/使用说明.html`（浏览器打开即可，含界面截图，可打印）。

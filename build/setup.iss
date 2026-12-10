@@ -2,7 +2,7 @@
 ; 编译：ISCC.exe setup.iss
 
 #define MyAppName "音视频工具集"
-#define MyAppVersion "1.4.1"
+#define MyAppVersion "1.4.2"
 #define MyAppPublisher "音视频工具集"
 #define MyAppExeName "音视频工具集.exe"
 
@@ -46,6 +46,8 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 Source: "..\dist\音视频工具集\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; 使用说明：放在程序目录，程序「帮助 → 使用说明」会打开它
+Source: "..\release\使用说明.html"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
