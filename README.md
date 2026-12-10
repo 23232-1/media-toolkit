@@ -214,8 +214,8 @@ python -m pip install mcap tkinterdnd2 zstandard lz4 openpyxl
 
 | 文件 | 大小 | 说明 |
 | --- | --- | --- |
-| `media-toolkit-v1.5.0-setup.exe` | 13.3 MB | 标准 Windows 安装向导（Inno Setup），带开始菜单与卸载项；支持 `/VERYSILENT` 静默安装 |
-| `media-toolkit-v1.5.0-portable.zip` | 17.0 MB | 解压即用，不写注册表；整个目录一起拷贝 |
+| `media-toolkit-v1.5.1-setup.exe` | 13.3 MB | 标准 Windows 安装向导（Inno Setup），带开始菜单与卸载项；支持 `/VERYSILENT` 静默安装 |
+| `media-toolkit-v1.5.1-portable.zip` | 17.0 MB | 解压即用，不写注册表；整个目录一起拷贝 |
 
 详见 `release/分发说明.md`（含静默安装/卸载命令、杀毒软件提示、重新打包步骤）；
 面向使用者的图文教程见 `release/使用说明.html`（浏览器打开即可，含界面截图，可打印）。

@@ -41,7 +41,7 @@ from ui.tab_duration import DurationTab
 from ui.tab_rename import RenameTab
 
 APP_TITLE = "音视频工具集"
-APP_VER = "v1.5.0"
+APP_VER = "v1.5.1"
 
 
 def _windows_note():

@@ -185,6 +185,9 @@ class DurationTab(ttk.Frame):
             heads["d%d" % i] = "文件夹%d" % (i + 1)
         widths = _fit_heading(widths, heads)
 
+        # 先复位 displaycolumns：上一次若显示过 d2，而这次只有 d0/d1，
+        # 重新配置列时 Tcl 会因 d2 已不存在而报 Invalid column index
+        self.tree["displaycolumns"] = ()
         self.tree.configure(columns=cols)
         # 次要列默认收起，窗口较窄时也能一屏看完主要信息
         self.tree["displaycolumns"] = [c for c in cols if c not in ("size", "note")]

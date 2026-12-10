@@ -3,6 +3,13 @@
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [1.5.1] - 2026-12-10
+
+### 修复
+- **先拖深目录、再拖浅目录时报 `Invalid column index d2`**：表格的 `displaycolumns`
+  保留了上一次的文件夹列，重新配置列时因该列已不存在而失败，表现为拖入文件夹后
+  表格不出结果。现在配置列之前先复位 `displaycolumns`。
+
 ## [1.5.0] - 2026-12-10
 
 ### 新增
