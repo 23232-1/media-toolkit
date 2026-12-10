@@ -5,13 +5,14 @@ import datetime
 import os
 import queue
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk, messagebox
 
 from core import exporter
 from core.media_probe import (MEDIA_EXTS, MCAP_EXT, kind_of, probe_media_batch)
-from core.mcap_reader import read_mcap
+from core.mcap_reader import read_mcap, read_mcap_fast
 from . import theme as T
 from . import widgets as W
 
@@ -75,6 +76,7 @@ class DurationTab(ttk.Frame):
         self._worker = None
         self.var_auto = tk.BooleanVar(value=True)
         self.var_dedup = tk.BooleanVar(value=True)
+        self.var_fast = tk.BooleanVar(value=True)
 
         self._build()
         self.after(120, self._poll)
@@ -108,6 +110,8 @@ class DurationTab(ttk.Frame):
         ttk.Frame(bar).pack(side="left", fill="x", expand=True)
         W.make_check(bar, "多视角视频只计一次", self.var_dedup).pack(
             side="left", padx=(0, T.S(14)))
+        W.make_check(bar, "快速模式（只读摘要）", self.var_fast).pack(
+            side="left", padx=(T.S(8), T.S(4)))
         W.make_check(bar, "读取后自动导出 Excel", self.var_auto).pack(side="left")
 
         self._build_status(outer)
@@ -256,6 +260,7 @@ class DurationTab(ttk.Frame):
         self._status("正在读取 %d 个文件…" % len(self.files))
         self.bar.configure(value=0, maximum=max(1, len(self.files)))
         self.bar.pack(side="right")
+        self._fast_used = self.var_fast.get()
         self._worker = threading.Thread(target=self._run, daemon=True)
         self._worker.start()
 
@@ -280,19 +285,32 @@ class DurationTab(ttk.Frame):
                 done += 1
                 self._q.put(("prog", done, total))
 
-        # 2) MCAP 逐个
-        for p, parts in mcaps:
-            try:
-                res = read_mcap(p)
-            except Exception:
-                res = None
-            if res is None:
-                self._q.put(("row", self._mcap_error_row(p, parts, "读取失败")))
-            else:
-                for r in self._mcap_rows(p, parts, res):
-                    self._q.put(("row", r))
-            done += 1
-            self._q.put(("prog", done, total))
+        # 2) MCAP 并行（IO 密集，线程池足够）
+        #    办公机多为老双核/四核 + 机械盘，并发不宜超过核数，也不超过 4
+        if mcaps:
+            fast = self.var_fast.get()
+            fn = read_mcap_fast if fast else read_mcap
+            cores = os.cpu_count() or 2
+            cap = 4 if fast else min(4, max(2, cores))
+            workers = max(1, min(cap, cores, len(mcaps)))
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                futs = {}
+                for p, parts in mcaps:
+                    futs[ex.submit(fn, p)] = (p, parts)
+                for fut in as_completed(futs):
+                    p, parts = futs[fut]
+                    try:
+                        res = fut.result()
+                    except Exception:
+                        res = None
+                    if res is None or getattr(res, "error", None):
+                        note = getattr(res, "error", None) or "读取失败"
+                        self._q.put(("row", self._mcap_error_row(p, parts, note)))
+                    else:
+                        for r in self._mcap_rows(p, parts, res):
+                            self._q.put(("row", r))
+                    done += 1
+                    self._q.put(("prog", done, total))
 
         self._q.put(("done", None, None))
 
@@ -315,14 +333,15 @@ class DurationTab(ttk.Frame):
             return [Row(parts, os.path.basename(path), self._rel(parts, path),
                         "mcap", "-", getattr(res, "span", 0.0), None, None,
                         "", "", size, "无视频通道", path=path)]
+        fast = getattr(res, "fast", False)
         out = []
         for ch in videos:
             out.append(Row(
                 parts, os.path.basename(path), self._rel(parts, path), "mcap",
                 getattr(ch, "topic", ""), getattr(ch, "duration", 0.0),
                 getattr(ch, "count", None), getattr(ch, "fps", None),
-                T.fmt_time_ns(getattr(ch, "t0", 0)),
-                T.fmt_time_ns(getattr(ch, "t1", 0)),
+                "" if fast else T.fmt_time_ns(getattr(ch, "t0", 0)),
+                "" if fast else T.fmt_time_ns(getattr(ch, "t1", 0)),
                 size, "", path=path,
             ))
         return out
@@ -388,11 +407,14 @@ class DurationTab(ttk.Frame):
         self._refresh_totals()
         self.bar.pack_forget()
 
+        tail = "  ·  快速模式（时长取全局值）" if getattr(self, "_fast_used", False) else ""
         if self.var_auto.get() and self.rows:
             path = self._export_excel(silent=True)
             if path:
-                self._status(self._msg_line() + "  ·  已导出 "
+                self._status(self._msg_line() + tail + "  ·  已导出 "
                              + os.path.basename(path), "ok")
+        else:
+            self._status(self._msg_line() + tail)
 
     def _media_group_indices(self):
         """把普通视频/音频按「上级目录 + 时长档（0.5 秒）」分组，返回行下标。"""

@@ -7,6 +7,7 @@
 import mmap
 import os
 import struct
+import time
 
 MAGIC = b"\x89MCAP0\r\n"
 
@@ -73,6 +74,7 @@ class FileResult:
         self.chunk_count = 0
         self.compressed_chunks = 0
         self.elapsed = 0.0
+        self.fast = False        # True = 只读了 summary，通道起止为全局值
 
     @property
     def videos(self):
@@ -174,6 +176,59 @@ def read_with_mcap_lib(path, res):
     if t0s and t1s:
         res.span = (min(t0s), max(t1s))
     return True
+
+
+def read_mcap_fast(path):
+    """只读 MCAP 末尾的 summary 区（几 KB），毫秒级拿到时长与帧数。
+
+    Statistics 里直接有全局起止时间和每通道消息数，所以：
+      * 时长 = 全局 message_end_time - message_start_time（所有视频通道共用）
+      * 帧数 = 每通道 channel_message_counts，精确
+    拿不到的是「每个通道各自的起止时间」，调用方应把起止列显示为占位符。
+    文件没有 summary 时自动回退到 read_mcap()。
+    """
+    t_start = time.time()
+    res = FileResult(path)
+    try:
+        res.size = os.path.getsize(path)
+    except OSError as e:
+        res.error = "读不到文件：%s" % e
+        return res
+    try:
+        from mcap.reader import make_reader
+    except Exception:
+        return read_mcap(path)
+    try:
+        with open(path, "rb") as f:
+            summary = make_reader(f).get_summary()
+    except Exception as e:
+        res.error = "读取摘要失败：%s" % e
+        res.elapsed = time.time() - t_start
+        return res
+
+    st = summary.statistics if summary else None
+    if st is None or not st.message_start_time or not st.message_end_time:
+        out = read_mcap(path)          # 没有 summary，走全量扫描
+        out.fast = False
+        return out
+
+    res.span = (st.message_start_time, st.message_end_time)
+    counts = dict(st.channel_message_counts or {})
+    schemas = {}
+    for sid, sch in (summary.schemas or {}).items():
+        schemas[sid] = getattr(sch, "name", "?")
+    chans = []
+    for cid, ch in (summary.channels or {}).items():
+        c = ChannelStat(cid, ch.topic, ch.message_encoding,
+                        schemas.get(ch.schema_id, "?"))
+        c.count = int(counts.get(cid, 0))
+        c.t0 = st.message_start_time
+        c.t1 = st.message_end_time
+        chans.append(c)
+    res.channels = sorted(chans, key=lambda c: c.cid)
+    res.fast = True
+    res.elapsed = time.time() - t_start
+    return res
 
 
 def read_mcap(path, progress=None):

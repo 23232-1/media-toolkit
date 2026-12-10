@@ -7,6 +7,7 @@
 """
 
 import os
+import platform
 import sys
 import traceback
 
@@ -37,7 +38,35 @@ from ui.tab_duration import DurationTab
 from ui.tab_rename import RenameTab
 
 APP_TITLE = "音视频工具集"
-APP_VER = "v1.4.0"
+APP_VER = "v1.4.1"
+
+
+def _windows_note():
+    """老系统兼容提示。返回 (标题, 正文) 或 None。"""
+    if os.name != "nt":
+        return None
+    try:
+        v = sys.getwindowsversion()
+    except Exception:
+        return None
+    if v.major >= 10:
+        return None
+    if v.major == 6 and v.minor >= 3:
+        return ("系统版本提示",
+                "当前系统是 Windows 8.1。\n\n"
+                "本程序以 Windows 10 为基准开发和测试，\n"
+                "在 8.1 上可能出现界面或编码异常，建议升级到 Windows 10。")
+    return ("系统版本不受支持",
+            "当前系统版本低于 Windows 8.1，本程序无法保证正常运行。\n"
+            "请改用 Windows 10 及以上版本。")
+
+
+def _win_label():
+    try:
+        v = sys.getwindowsversion()
+        return "Windows %d.%d（build %d）" % (v.major, v.minor, v.build)
+    except Exception:
+        return platform.platform()
 
 
 def _enable_dpi():
@@ -139,7 +168,9 @@ class App(_BASE):
         messagebox.showinfo(
             "关于",
             "%s %s\n\n批量重命名  ·  MCAP / 音视频时长统计\n\n"
-            "纯本地运行，不联网、不上传任何文件。" % (APP_TITLE, APP_VER),
+            "纯本地运行，不联网、不上传任何文件。\n\n"
+            "运行环境：%s\nPython：%s"
+            % (APP_TITLE, APP_VER, _win_label(), platform.python_version()),
         )
 
     def _pick(self, kind="dir"):
@@ -180,6 +211,10 @@ class App(_BASE):
 def _self_check():
     """供 启动.bat 调用：检查运行环境，返回退出码。"""
     print("Python :", sys.version.split()[0])
+    print("系统   :", _win_label())
+    _n = _windows_note()
+    if _n:
+        print("兼容   :", _n[1].replace("\n", " "))
     print("可执行 :", sys.executable)
     print("程序目录:", HERE)
     ok = True
@@ -213,6 +248,9 @@ def main():
     try:
         _enable_dpi()
         app = App()
+        note = _windows_note()
+        if note:
+            app.after(500, lambda: messagebox.showwarning(note[0], note[1], parent=app))
         rename_mode = "--rename" in sys.argv
         paths = [p for p in sys.argv[1:] if os.path.exists(p)]
         if rename_mode:
