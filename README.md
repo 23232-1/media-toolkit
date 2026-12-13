@@ -115,6 +115,8 @@ python app.py --rename D:\素材  :: 启动后直接进重命名页
 - 录制包按**文件内实际的视频通道数**拆行：单目 1 行、双目 2 行、四目 4 行、六目 6 行……
   通道数不设上限，每个通道有独立的帧数、FPS 与起止时间
 - 读不完 / 损坏的文件会在「备注」列写明原因，不会中断整批
+- 列宽默认**按内容自适应**（表头文字和最长的单元格取最大），拖动表头分隔线可手动微调，
+  窗口比表格宽时余量会平分给文件名 / 通道 / 文件夹这几列
 
 > **同一次录制只计一次**（默认开启，可用「多视角视频只计一次」开关关掉）：
 >
@@ -203,7 +205,7 @@ media_toolkit/
 │   ├── widgets.py        拖拽区、统计卡片、按钮、表格样式
 │   ├── tab_rename.py     重命名标签页
 │   └── tab_duration.py   时长统计标签页
-├── libs/                 内置依赖（mcap / tkinterdnd2 / zstandard / lz4）
+├── libs/                 内置依赖（mcap / tkinterdnd2 / tksheet / zstandard / lz4）
 ├── output/               导出目录（自动创建）
 ├── config.json           命名规则配置（首次保存后生成）
 └── settings.json         应用设置：默认启动页 + 时长统计默认勾选
@@ -213,13 +215,13 @@ media_toolkit/
 
 ## 依赖说明
 
-`libs/` 内已包含：`mcap 1.7.0`、`tkinterdnd2 0.7.0`、`zstandard 0.26.0`、`lz4 4.4.5`。
+`libs/` 内已包含：`mcap 1.7.0`、`tkinterdnd2 0.7.0`、`tksheet 7.6.0`、`zstandard 0.26.0`、`lz4 4.4.5`。
 
 如果换到别的电脑且 `libs/` 里的二进制不匹配（例如 32 位 Python），
 删掉 `libs/` 后再用下面命令装到系统环境即可：
 
 ```bat
-python -m pip install mcap tkinterdnd2 zstandard lz4 openpyxl
+python -m pip install mcap tkinterdnd2 tksheet zstandard lz4 openpyxl
 ```
 
 `openpyxl` 用于导出 Excel（运行时 Python 若已自带则无需安装）。
