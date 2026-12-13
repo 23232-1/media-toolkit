@@ -42,7 +42,7 @@ from ui.tab_duration import DurationTab
 from ui.tab_rename import RenameTab
 
 APP_TITLE = "音视频工具集"
-APP_VER = "v1.5.3"
+APP_VER = "v1.5.4"
 
 WIN_W, WIN_H = 1450, 810   # 默认窗口尺寸（设计像素）
 MIN_W, MIN_H = 1100, 660   # 允许缩到的最小尺寸
@@ -392,7 +392,7 @@ def _self_check():
     print("可执行 :", sys.executable)
     print("程序目录:", HERE)
     ok = True
-    for name in ("tkinter", "tkinterdnd2", "mcap", "openpyxl"):
+    for name in ("tkinter", "tkinterdnd2", "tksheet", "mcap", "openpyxl"):
         try:
             __import__(name)
             print("  %-12s OK" % name)

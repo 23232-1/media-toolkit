@@ -10,6 +10,8 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk, messagebox
 
+import tksheet
+
 from core import exporter
 from core.media_probe import (MEDIA_EXTS, MCAP_EXT, kind_of, probe_media_batch)
 from core.mcap_reader import read_mcap, read_mcap_fast
@@ -31,9 +33,8 @@ def _fit_heading(widths, heads):
     for c, txt in heads.items():
         if c not in out:
             continue
-        need = hf.measure(txt) + T.S(14)
-        if need > out[c]:
-            out[c] = need
+        # 默认列宽贴合表头文字，内容超长可在表头边界拖动加宽
+        out[c] = hf.measure(txt) + T.S(14)
     return out
 
 
@@ -121,19 +122,40 @@ class DurationTab(ttk.Frame):
         self._build_table(outer)
 
     def _build_table(self, outer):
-        card = ttk.Frame(outer, relief="groove", borderwidth=1)
+        dark = W.dark_mode()
+        border = T.GRID_DARK if dark else T.GRID
+        card = tk.Frame(outer, highlightthickness=1,
+                        highlightbackground=border, highlightcolor=border,
+                        bg=T.BG if not dark else T.BG_DARK)
         card.grid(row=2, column=0, sticky="nsew")
-        self.tree = ttk.Treeview(card, show="headings", selectmode="browse")
-        self.tree.tag_configure("mcap", foreground="#1d4ed8")
-        self.tree.tag_configure("video", foreground=T.TEXT)
-        self.tree.tag_configure("audio", foreground="#7c3aed")
-        self.tree.tag_configure("bad", foreground=T.ERR)
-        W.setup_tree(self.tree)
-        self.tree.bind("<Double-1>", self._on_tree_double)
-        self.tree.pack(side="left", fill="both", expand=True)
+        card.rowconfigure(0, weight=1)
+        card.columnconfigure(0, weight=1)
+        # 普通视频/音频无「起始/结束时间」，这两列默认收起
+        self.tree = tksheet.Sheet(
+            card,
+            headers=[],
+            data=[],
+            show_row_index=False,
+            show_top_left=False,
+            theme="dark" if dark else "light blue",
+            font=T.font(11),
+            header_font=T.font(11, bold=True),
+            row_height=T.S(26),
+            header_height=T.S(28),
+        )
+        self.tree.enable_bindings((
+            "single_select", "row_select", "column_width_resize",
+            "arrowkeys", "copy",
+        ))
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        self.tree.bind("<Double-Button-1>", self._on_tree_double)
         self._build_columns(1)
 
     def _build_stats(self, outer):
+        """底部汇总卡片（合计时长 / 文件数等）。
+
+        与上方「数据表格」是两块独立区域，命名和注释都要区分开。
+        """
         self.stats = ttk.Frame(outer)
         self.stats.grid(row=3, column=0, sticky="ew", pady=(T.S(8), 0))
 
@@ -187,21 +209,20 @@ class DurationTab(ttk.Frame):
             heads["d%d" % i] = "文件夹%d" % (i + 1)
         widths = _fit_heading(widths, heads)
 
-        # 先复位 displaycolumns：上一次若显示过 d2，而这次只有 d0/d1，
-        # 重新配置列时 Tcl 会因 d2 已不存在而报 Invalid column index
-        self.tree["displaycolumns"] = ()
-        self.tree.configure(columns=cols)
-        # 次要列默认收起，窗口较窄时也能一屏看完主要信息
-        self.tree["displaycolumns"] = [c for c in cols if c not in ("size", "note")]
-        for c in cols:
-            anchor = "center"
-            # 长文本列吸收多余宽度，短列保持固定，窗口变窄时改为横向滚动
-            stretch = (c == "note" or c == "file" or c == "channel"
-                       or c.startswith("d"))
-            self.tree.heading(c, text=heads[c], anchor=anchor)
-            self.tree.column(c, width=widths[c], minwidth=widths[c],
-                             anchor=anchor, stretch=stretch)
-        self.tree.delete(*self.tree.get_children())
+        self.tree.headers([heads[c] for c in cols])
+        # tksheet 的列宽依赖 col_positions，空表时设置会越界，
+        # 先用一行占位数据把列建出来
+        self.tree.set_sheet_data([[""] * len(cols)])
+        self.tree.set_column_widths([widths[c] for c in cols])
+        self.tree.align_columns(list(range(len(cols))), "center",
+                                align_header=True)
+        grow = [i for i, c in enumerate(cols)
+                if c in ("file", "channel")
+                or (c.startswith("d") and c[1:].isdigit())]
+        W.fit_columns(self.tree, [widths[c] for c in cols], grow)
+        # 注：tksheet 的 hide_columns 与 set_column_widths 组合会触发
+        # column_headers 索引越界，这里不隐藏列，超宽时横向滚动
+        self._sheet_reset()
 
     # ---------------- 展开 ----------------
     def _expand(self, paths):
@@ -242,6 +263,12 @@ class DurationTab(ttk.Frame):
         self._build_columns(max(1, min(depth, MAX_DIRS)))
         self._start()
 
+    def _sheet_reset(self):
+        """清空表格数据，但保留表头、列定义与列宽。"""
+        n = self.tree.get_total_rows()
+        if n:
+            self.tree.del_rows(range(n))
+
     def _clear(self):
         self.rows = []
         self.files = []
@@ -249,7 +276,7 @@ class DurationTab(ttk.Frame):
         self.merged_chan = 0
         self.merged_views = 0
         self._last_msg = ""
-        self.tree.delete(*self.tree.get_children())
+        self._sheet_reset()
         self._update_stats(0, 0, 0, 0, 0)
         self._status("等待选择文件")
         self.bar.pack_forget()
@@ -259,7 +286,7 @@ class DurationTab(ttk.Frame):
         if self._worker and self._worker.is_alive():
             messagebox.showinfo("提示", "正在读取中，请稍候")
             return
-        self.tree.delete(*self.tree.get_children())
+        self._sheet_reset()
         self.rows = []
         self.total_duration = 0.0
         self._status("正在读取 %d 个文件…" % len(self.files))
@@ -407,10 +434,25 @@ class DurationTab(ttk.Frame):
             row.note,
         ]
         tag = "bad" if (row.dur <= 0 and row.kind != "mcap") else row.kind
-        self.tree.insert("", "end", values=cells, tags=(tag,))
+        n = self.tree.get_total_rows()
+        self.tree.insert_row(row=cells, idx=n)
+        color = {"mcap": "#1d4ed8", "video": T.TEXT,
+                 "audio": "#7c3aed", "bad": T.ERR}.get(tag)
+        bg = W.zebra_bg() if n % 2 else None
+        if color or bg:
+            self.tree.highlight_rows([n], bg=bg, fg=color)
+        # insert_row 会把新行设为当前选中行，逐行清掉避免整表泛蓝
+        try:
+            self.tree.set_currently_selected(0, 0)
+        except Exception:
+            pass
 
     def _finish(self):
         self._apply_auto_dedup()
+        try:
+            self.tree.set_currently_selected(0, 0)
+        except Exception:
+            pass
         self._refresh_totals()
         self.bar.pack_forget()
 
@@ -488,15 +530,13 @@ class DurationTab(ttk.Frame):
                       for r in self.rows if r.kind == "mcap"})
         self._update_stats(total, n_files, n_video, n_audio, n_mcap)
 
-        for i, iid in enumerate(self.tree.get_children()):
-            if i >= len(self.rows):
-                break
+        for i in range(min(self.tree.get_total_rows(), len(self.rows))):
             row = self.rows[i]
-            vals = list(self.tree.item(iid, "values"))
+            vals = list(self.tree.get_row_data(i))
             if len(vals) > 1:
                 vals[0] = str(i + 1)
                 vals[1] = "✓" if row.counted else "✗"
-                self.tree.item(iid, values=vals)
+                self.tree.set_row_data(i, values=vals)
 
         notes = []
         if self.merged_chan:
@@ -519,20 +559,18 @@ class DurationTab(ttk.Frame):
 
     def _on_tree_double(self, event):
         """双击「计入」列，切换该行是否参与合计。"""
-        item = self.tree.identify_row(event.y)
-        col = self.tree.identify_column(event.x)
-        if not item or not col:
-            return
         try:
-            cidx = int(col[1:]) - 1
-        except ValueError:
+            r = self.tree.identify_row(event)
+            c = self.tree.identify_column(event)
+        except Exception:
             return
-        if not (0 <= cidx < len(self.columns)) or self.columns[cidx] != "count":
+        if r is None or c is None:
             return
-        i = self.tree.index(item)
-        if not (0 <= i < len(self.rows)):
+        if not (0 <= c < len(self.columns)) or self.columns[c] != "count":
             return
-        self.rows[i].counted = not self.rows[i].counted
+        if not (0 <= r < len(self.rows)):
+            return
+        self.rows[r].counted = not self.rows[r].counted
         self._refresh_totals()
 
     def _update_stats(self, total, n_files, n_video, n_audio, n_mcap):

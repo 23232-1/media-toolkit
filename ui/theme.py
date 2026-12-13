@@ -13,6 +13,15 @@ ERR = "#c62828"
 # 自定义标签栏：选中项与内容区连成一片
 TAB_ON_BG = "#dbe6f6"
 TAB_ON_FG = "#17365d"
+# 表格网格线 / 统计卡片边框
+LINE = "#a8b2c0"
+LINE_DARK = "#4b515a"
+CARD_BORDER = "#d6dbe2"
+CARD_BORDER_DARK = "#3a3f47"
+# tksheet 表格外框网格线
+GRID = "#c7ccd4"
+GRID_DARK = "#3f444c"
+BG_DARK = "#1e1f22"
 
 # 状态栏文字颜色：kind -> color
 STATUS_COLORS = {
@@ -46,8 +55,12 @@ def S(v):
 
 
 def font(size=10, bold=False, mono=False):
+    """返回三元组字体描述。
+
+    tksheet 等控件会直接索引 font[2]，二元组会越界，所以统一补全 weight。
+    """
     fam = MONO_FAMILY if mono else FONT_FAMILY
-    return (fam, size, "bold") if bold else (fam, size)
+    return (fam, size, "bold" if bold else "normal")
 
 
 # ---------------- 格式化 ----------------

@@ -6,6 +6,8 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk, messagebox
 
+import tksheet
+
 from core import renamer
 from core.renamer import RuleStore
 from . import theme as T
@@ -78,8 +80,7 @@ class RenameTab(ttk.Frame):
         self._build_status(outer)
 
     def _card(self, master, title):
-        return ttk.LabelFrame(master, text=title,
-                              padding=(T.S(10), T.S(6), T.S(10), T.S(10)))
+        return W.Card(master, title)
 
     def _build_rules(self, outer):
         card = self._card(outer, "命名规则")
@@ -87,12 +88,13 @@ class RenameTab(ttk.Frame):
 
         self.combos = {}
         self.vars = {}
-        self._build_scene_rows(card)
-        ttk.Separator(card).pack(fill="x", pady=T.S(8))
-        self._build_number_grid(card)
-        ttk.Separator(card).pack(fill="x", pady=T.S(8))
-        self._build_example(card)
-        self._build_mode(card)
+        body = card.body
+        self._build_scene_rows(body)
+        ttk.Separator(body).pack(fill="x", pady=T.S(8))
+        self._build_number_grid(body)
+        ttk.Separator(body).pack(fill="x", pady=T.S(8))
+        self._build_example(body)
+        self._build_mode(body)
         self._bind_rule_changes()
 
     def _build_scene_rows(self, card):
@@ -224,33 +226,61 @@ class RenameTab(ttk.Frame):
                       width=14).pack(side="left")
 
     def _build_table(self, outer):
-        holder = ttk.Frame(outer, relief="groove", borderwidth=1)
+        dark = W.dark_mode()
+        border = T.GRID_DARK if dark else T.GRID
+        holder = tk.Frame(outer, highlightthickness=1,
+                          highlightbackground=border, highlightcolor=border,
+                          bg=T.BG if not dark else T.BG_DARK)
         holder.grid(row=1, column=0, sticky="nsew")
+        holder.rowconfigure(0, weight=1)
+        holder.columnconfigure(0, weight=1)
+        self.cols = ("idx", "kind", "old", "new", "where")
+        self.tree = tksheet.Sheet(
+            holder,
+            headers=[],
+            data=[],
+            show_row_index=False,
+            show_top_left=False,
+            theme="dark" if dark else "light blue",
+            font=T.font(11),
+            header_font=T.font(11, bold=True),
+            row_height=T.S(26),
+            header_height=T.S(28),
+        )
+        self.tree.enable_bindings((
+            "single_select", "row_select", "column_width_resize",
+            "arrowkeys", "copy",
+        ))
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        self._build_columns()
 
-        cols = ("idx", "kind", "old", "new", "where")
-        self.tree = ttk.Treeview(holder, columns=cols, height=8)
+    def _build_columns(self):
+        heads = {"idx": "#", "kind": "对象", "old": "原名称",
+                 "new": "新名称", "where": "所在目录"}
         try:
             hf = tkfont.Font(font=T.font(11, bold=True))
         except Exception:
             hf = None
-        for c, txt, w, anchor, stretch in (
-            ("idx", "#", 46, "center", False),
-            ("kind", "对象", 66, "center", False),
-            ("old", "原名称", 250, "center", True),
-            ("new", "新名称", 250, "center", True),
-            ("where", "所在目录", 220, "center", True),
-        ):
-            need = hf.measure(txt) + T.S(HEAD_PAD) if hf is not None else 0
-            w = max(w, need)
-            self.tree.heading(c, text=txt, anchor=anchor)
-            self.tree.column(c, width=w, minwidth=w,
-                             anchor=anchor, stretch=stretch)
+        widths = []
+        for c in self.cols:
+            need = hf.measure(heads[c]) + T.S(HEAD_PAD) if hf is not None else 0
+            # 默认列宽贴合表头文字，内容超长可在表头边界拖动加宽
+            widths.append(need)
+        self.tree.headers([heads[c] for c in self.cols])
+        # tksheet 的列宽依赖 col_positions，空表时设置会越界，先垫一行占位
+        self.tree.set_sheet_data([[""] * len(self.cols)])
+        self.tree.set_column_widths(widths)
+        self.tree.align_columns(list(range(len(self.cols))), "center",
+                                align_header=True)
+        W.fit_columns(self.tree, widths,
+                      [i for i, c in enumerate(self.cols)
+                       if c in ("old", "new", "where")])
 
-        self.tree.tag_configure("new", foreground=T.OK)
-        self.tree.tag_configure("skip", foreground=T.MUTED)
-
-        W.setup_tree(self.tree, hbar=True)
-        self.tree.pack(side="left", fill="both", expand=True)
+    def _sheet_reset(self):
+        """清空表格数据，但保留表头、列定义与列宽。"""
+        n = self.tree.get_total_rows()
+        if n:
+            self.tree.del_rows(range(n))
 
     def _build_status(self, outer):
         bar = ttk.Frame(outer)
@@ -371,7 +401,7 @@ class RenameTab(ttk.Frame):
         self.source_paths = []
         self.plan = []
         self._stale = False
-        self.tree.delete(*self.tree.get_children())
+        self._sheet_reset()
         self.lbl_path.configure(text="")
         self._status("等待选择文件")
 
@@ -383,7 +413,7 @@ class RenameTab(ttk.Frame):
         if self.store.rule_empty():
             self.plan = []
             self._stale = True
-            self.tree.delete(*self.tree.get_children())
+            self._sheet_reset()
             self._status(EMPTY_RULE_HINT, "warn")
             return
 
@@ -395,7 +425,7 @@ class RenameTab(ttk.Frame):
         )
 
         self._stale = False
-        self.tree.delete(*self.tree.get_children())
+        self._sheet_reset()
         pending = 0
         skipped = 0
         dirs = 0
@@ -403,20 +433,27 @@ class RenameTab(ttk.Frame):
             if it.is_dir:
                 dirs += 1
             tag = "skip" if it.skipped else "new"
-            self.tree.insert(
-                "", "end",
-                values=(str(i), "文件夹" if it.is_dir else "文件",
-                        it.old_name,
-                        "" if it.skipped else it.new_name,
-                        self._where(it.path)),
-                tags=(tag,),
+            n = self.tree.get_total_rows()
+            self.tree.insert_row(
+                row=(str(i), "文件夹" if it.is_dir else "文件",
+                     it.old_name,
+                     "" if it.skipped else it.new_name,
+                     self._where(it.path)),
+                idx=n,
             )
+            color = T.MUTED if it.skipped else T.OK
+            self.tree.highlight_rows(
+                [n], fg=color, bg=W.zebra_bg() if n % 2 else None)
             if it.skipped:
                 skipped += 1
             else:
                 pending += 1
         msg = ("前缀「%s」· 已加载 %d 个（文件夹 %d）· 待重命名 %d 个 · 跳过 %d 个"
                % (prefix or "（空）", len(self.plan), dirs, pending, skipped))
+        try:
+            self.tree.set_currently_selected(0, 0)
+        except Exception:
+            pass
         dup = self.store.number_spec() is None and pending > 1
         if dup:
             msg += "　·　未填起始编号，%d 个对象会重名" % pending

@@ -8,12 +8,23 @@
 """
 
 import os
+import sys
+
 from PyInstaller.utils.hooks import collect_all
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, os.pardir))
 ICON = os.path.join(ROOT, "build", "icon.ico")
 
+# libs 里的第三方包（tksheet 等）必须先能被 import，collect_all 才找得到
+_LIBS = os.path.join(ROOT, "libs")
+if _LIBS not in sys.path:
+    sys.path.insert(0, _LIBS)
+
 datas, binaries, hiddenimports = collect_all("tkinterdnd2")
+_d2, _b2, _h2 = collect_all("tksheet")
+datas += _d2
+binaries += _b2
+hiddenimports += _h2
 
 hiddenimports += [
     # mcap 官方库
@@ -27,6 +38,8 @@ hiddenimports += [
     # 本项目模块
     "core.mcap_reader", "core.media_probe", "core.renamer", "core.exporter",
     "ui.theme", "ui.widgets", "ui.tab_rename", "ui.tab_duration",
+    "tksheet", "tksheet.sheet", "tksheet.main_table", "tksheet.column_headers",
+    "tksheet.functions", "tksheet.other_functions", "tksheet.row_index",
 ]
 
 excludes = [

@@ -127,13 +127,52 @@ class DropZone(tk.Frame):
             self.on_paths(paths)
 
 
+# ---------------- 分组卡片 ----------------
+class Card(ttk.Frame):
+    """无边框分组卡片：标题 + 细分隔线 + 内容区（往 card.body 里放控件）。"""
+
+    def __init__(self, master, title="", **kw):
+        super().__init__(master, **kw)
+        pad = T.S(10)
+        if title:
+            ttk.Label(self, text=title, font=T.font(11, bold=True)).pack(
+                anchor="w", padx=pad, pady=(T.S(4), 0))
+            ttk.Separator(self, orient="horizontal").pack(
+                fill="x", padx=pad, pady=(T.S(4), T.S(8)))
+        self.body = ttk.Frame(self)
+        self.body.pack(fill="both", expand=True, padx=pad, pady=(0, T.S(10)))
+
+
+class StatCell(tk.Entry):
+    """统计表里的数值单元格：只读、居中、可选中复制。"""
+
+    def __init__(self, master, text="", size=18):
+        self._var = tk.StringVar(value=str(text))
+        super().__init__(master, textvariable=self._var, state="readonly",
+                         font=T.font(size, bold=True), justify="center",
+                         readonlybackground="#ffffff",
+                         foreground="SystemWindowText",
+                         relief="flat", borderwidth=0, highlightthickness=0,
+                         selectbackground="SystemHighlight",
+                         selectforeground="SystemHighlightText")
+
+    def set(self, text):
+        self._var.set(str(text))
+
+
+def stat_separator(master):
+    """统计卡片之间的竖线：tk.Frame + 指定颜色，比 ttk.Separator 明显。"""
+    color = T.LINE_DARK if dark_mode() else T.LINE
+    return tk.Frame(master, width=T.S(1), bg=color)
+
+
 # ---------------- 统计卡片 ----------------
 class StatCard(ttk.LabelFrame):
-    """原生分组框样式的统计卡片。"""
+    """原生分组框样式的统计卡片（标题嵌在边框上，数值可选中复制）。"""
 
     def __init__(self, master, label, initial="0", value_size=18):
-        super().__init__(master, text=label, padding=(T.S(8), T.S(1), T.S(8), T.S(5)))
-        # readonly Entry：外观与纯文字一致，但可以用鼠标选中、Ctrl+C 复制
+        super().__init__(master, text=label,
+                         padding=(T.S(8), T.S(1), T.S(8), T.S(5)))
         self._var = tk.StringVar(value=str(initial))
         self.value = tk.Entry(
             self, textvariable=self._var, state="readonly", width=10,
@@ -169,8 +208,35 @@ def make_check(master, text, var):
 
 
 # ---------------- Treeview ----------------
+def dark_mode():
+    """系统是否为深色模式（读注册表，取不到就当浅色）。"""
+    try:
+        import winreg
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        try:
+            val = winreg.QueryValueEx(key, "AppsUseLightTheme")[0]
+        finally:
+            winreg.CloseKey(key)
+        return not bool(val)
+    except Exception:
+        return False
+
+
+ZEBRA_LIGHT = "#f1f4f9"
+ZEBRA_DARK = "#2b2d30"
+
+
+def zebra_bg():
+    """斑马纹底色，跟随深浅色主题。"""
+    return ZEBRA_DARK if dark_mode() else ZEBRA_LIGHT
+
+
 def setup_tree(tree, hbar=True):
     tree.configure(show="headings", selectmode="browse")
+    tree.tag_configure("zebra",
+                       background=ZEBRA_DARK if dark_mode() else ZEBRA_LIGHT)
     sb = ttk.Scrollbar(tree.master, orient="vertical", command=tree.yview)
     tree.configure(yscrollcommand=sb.set)
     sb.pack(side="right", fill="y")
@@ -183,12 +249,36 @@ def setup_tree(tree, hbar=True):
 
 def configure_tree_style(style):
     """表格外观：只调行高与字体，颜色全部交给系统主题。"""
-    style.configure("Treeview", rowheight=T.S(26), font=T.font(11))
+    style.configure("Treeview", rowheight=T.S(30), font=T.font(11))
     style.configure("Treeview.Heading", font=T.font(11, bold=True),
                     padding=(T.S(4), T.S(4)))
 
 
-def configure_tab_style(style):
-    """标签页外观：选中/未选中同样字号，加大内边距。"""
-    style.configure("TNotebook.Tab", font=T.font(14, bold=True),
-                    padding=(T.S(30), T.S(10)))
+
+def fit_columns(tree, widths, stretch=None):
+    """容器多出来的宽度按比例补给指定列，让表格铺满区域。
+
+    stretch: 参与拉伸的列下标列表；None 表示全部列。
+    """
+    idx = list(range(len(widths))) if stretch is None else list(stretch)
+    if not idx:
+        return
+    holder = {"w": list(widths), "idx": idx}
+
+    def _on_conf(e):
+        total = sum(holder["w"])
+        if e.width <= total + T.S(4):
+            return
+        extra = (e.width - total - T.S(4)) // len(holder["idx"])
+        if extra <= 0:
+            return
+        new_w = list(holder["w"])
+        for i in holder["idx"]:
+            new_w[i] += extra
+        holder["w"] = new_w
+        try:
+            tree.set_column_widths(new_w)
+        except Exception:
+            pass
+
+    tree.bind("<Configure>", _on_conf, add="+")
