@@ -48,6 +48,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 Source: "..\dist\音视频工具集\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; 使用说明：放在程序目录，程序「帮助 → 使用说明」会打开它
 Source: "..\release\使用说明.html"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\release\去重规则说明.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"

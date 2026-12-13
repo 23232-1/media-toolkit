@@ -14,6 +14,7 @@ ROOT = os.path.dirname(HERE)
 DIST = os.path.join(ROOT, "dist", "音视频工具集")
 RELEASE = os.path.join(ROOT, "release")
 MANUAL = os.path.join(RELEASE, "使用说明.html")
+DEDUP = os.path.join(RELEASE, "去重规则说明.md")
 
 
 def app_version():
@@ -47,9 +48,11 @@ def main():
                 rel = os.path.relpath(full, os.path.dirname(DIST))
                 z.write(full, rel)
                 count += 1
-        # 使用说明放在与 exe 同级目录
+        # 使用说明 / 去重规则放在与 exe 同级目录
         z.write(MANUAL, os.path.join(os.path.basename(DIST), "使用说明.html"))
-        count += 1
+        if os.path.isfile(DEDUP):
+            z.write(DEDUP, os.path.join(os.path.basename(DIST), "去重规则说明.md"))
+            count += 1
 
     print("便携版：%s" % out)
     print("  %d 个文件，%.2f MB" % (count, os.path.getsize(out) / 1024 / 1024))
