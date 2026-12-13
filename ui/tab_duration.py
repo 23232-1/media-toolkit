@@ -487,6 +487,7 @@ class DurationTab(ttk.Frame):
             r.counted = True
         self.merged_chan = 0
         self.merged_views = 0
+        self.merged_av = 0
         if not self.rows:
             return
 
@@ -519,6 +520,27 @@ class DurationTab(ttk.Frame):
                     self.rows[i].counted = (i == best)
                 self.merged_views += len(idxs) - 1
 
+        # 3) 同一个目录下主干同名的视频 + 音频：其实是同一段录制
+        #    （视频被加密后读不出真实时长，靠同名的独立音频补时长）
+        by_stem = {}
+        for i, r in enumerate(self.rows):
+            if r.kind not in ("video", "audio"):
+                continue
+            p = os.path.abspath(r.path or r.rel_path)
+            key = (os.path.normcase(os.path.dirname(p)),
+                   os.path.normcase(os.path.splitext(os.path.basename(p))[0]))
+            by_stem.setdefault(key, []).append(i)
+        for idxs in by_stem.values():
+            if len(idxs) < 2:
+                continue
+            kinds = {self.rows[i].kind for i in idxs}
+            if len(kinds) < 2:
+                continue          # 全是视频或全是音频，不属于这种情况
+            best = max(idxs, key=lambda i: self.rows[i].dur or 0.0)
+            for i in idxs:
+                self.rows[i].counted = (i == best)
+            self.merged_av += len(idxs) - 1
+
     def _refresh_totals(self):
         """按每行的「计入」状态重算合计，并刷新表格、卡片、状态栏。"""
         total = sum((r.dur or 0.0) for r in self.rows if r.counted)
@@ -546,6 +568,8 @@ class DurationTab(ttk.Frame):
             notes.append("%d 通道计一次" % self.merged_chan)
         if self.merged_views:
             notes.append("%d 个视角计一次" % self.merged_views)
+        if getattr(self, "merged_av", 0):
+            notes.append("%d 组同名音视频计一次" % self.merged_av)
         excluded = sum(1 for r in self.rows if not r.counted)
         if excluded:
             notes.append("%d 行未计入" % excluded)

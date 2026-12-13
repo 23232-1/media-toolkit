@@ -42,7 +42,7 @@ from ui.tab_duration import DurationTab
 from ui.tab_rename import RenameTab
 
 APP_TITLE = "音视频工具集"
-APP_VER = "v1.5.5"
+APP_VER = "v1.5.6"
 
 WIN_W, WIN_H = 1450, 810   # 默认窗口尺寸（设计像素）
 MIN_W, MIN_H = 1100, 660   # 允许缩到的最小尺寸
