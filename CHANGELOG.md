@@ -3,6 +3,15 @@
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [未发布] - 2026-12-13
+
+### 文档
+
+- 新增 [`发版检查清单.md`](发版检查清单.md)：发版前逐条核对版本号、文档、截图、
+  打包顺序与产物验证。README 顶部加了链接。
+- 新增 `build/build_all.py` 一键构建（PyInstaller → zip → 安装包）。
+- `build/package.py` 增加守卫：`dist` 里的 exe 比 `app.py` 旧时拒绝打包。
+
 ## [1.5.7] - 2026-12-13
 
 ### 变更
