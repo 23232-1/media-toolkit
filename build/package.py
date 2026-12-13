@@ -28,6 +28,12 @@ def main():
     if not os.path.isfile(MANUAL):
         sys.exit("找不到 %s" % MANUAL)
 
+    exe = os.path.join(DIST, "音视频工具集.exe")
+    src = os.path.join(ROOT, "app.py")
+    if os.path.isfile(exe) and os.path.getmtime(exe) < os.path.getmtime(src):
+        sys.exit("错误：dist 里的 exe 比 app.py 旧，先重跑 PyInstaller（或直接 python build/build_all.py）。\n"
+                 "否则打包会把旧代码装进去。")
+
     ver = app_version()
     out = os.path.join(RELEASE, "音视频工具集_v%s.zip" % ver)
     if os.path.exists(out):
