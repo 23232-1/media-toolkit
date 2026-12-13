@@ -204,8 +204,8 @@ def make_button(master, text, command, kind="default", width=None, state="normal
     return b
 
 
-def make_check(master, text, var):
-    return ttk.Checkbutton(master, text=text, variable=var)
+def make_check(master, text, var, command=None):
+    return ttk.Checkbutton(master, text=text, variable=var, command=command)
 
 
 # ---------------- Treeview ----------------

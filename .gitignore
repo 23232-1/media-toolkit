@@ -25,3 +25,4 @@ _*.py
 _*.png
 settings.json
 _demo/
+_build.log

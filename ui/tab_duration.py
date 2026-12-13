@@ -79,6 +79,7 @@ class DurationTab(ttk.Frame):
         self._fast_used = False   # 本轮是否用快速模式（主线程快照，供状态栏用）
         self._run_fast = False    # 本轮快速模式开关（主线程快照，工作线程只读它）
         self.var_auto = tk.BooleanVar(value=True)
+        self.on_options_changed = None    # App 挂上来：勾选后把配置落盘
         self.var_dedup = tk.BooleanVar(value=True)
         self.var_fast = tk.BooleanVar(value=True)
 
@@ -112,19 +113,28 @@ class DurationTab(ttk.Frame):
         W.make_button(bar, "打开输出目录", self._open_output).pack(
             side="left", padx=(T.S(6), 0))
         ttk.Frame(bar).pack(side="left", fill="x", expand=True)
-        W.make_check(bar, "自动去重（多视角 / 同名音视频）", self.var_dedup).pack(
+        W.make_check(bar, "自动去重（多视角 / 同名音视频）", self.var_dedup,
+                    command=self._notify_options).pack(
             side="left", padx=(0, T.S(3)))
         link = tk.Label(bar, text="规则说明", fg=T.ACCENT, bg=T.BG, cursor="hand2",
                         font=T.font(9))
         link.pack(side="left", padx=(0, T.S(12)))
         link.bind("<Button-1>", lambda e: self._show_dedup_rules())
-        W.make_check(bar, "快速模式（只读摘要）", self.var_fast).pack(
+        W.make_check(bar, "快速模式（只读摘要）", self.var_fast,
+                    command=self._notify_options).pack(
             side="left", padx=(T.S(8), T.S(4)))
-        W.make_check(bar, "读取后自动导出 Excel", self.var_auto).pack(side="left")
+        W.make_check(bar, "读取后自动导出 Excel", self.var_auto,
+                    command=self._notify_options).pack(side="left")
 
         self._build_status(outer)
         self._build_stats(outer)
         self._build_table(outer)
+
+    def _notify_options(self):
+        """三个勾选项变了就通知外部保存（Tk 的 set() 不触发 command，只有用户点击才走这里）。"""
+        cb = self.on_options_changed
+        if cb:
+            cb()
 
     def _build_table(self, outer):
         dark = W.dark_mode()

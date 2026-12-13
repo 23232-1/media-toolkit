@@ -42,7 +42,7 @@ from ui.tab_duration import DurationTab
 from ui.tab_rename import RenameTab
 
 APP_TITLE = "音视频工具集"
-APP_VER = "v1.5.7"
+APP_VER = "v1.5.8"
 
 WIN_W, WIN_H = 1450, 810   # 默认窗口尺寸（设计像素）
 MIN_W, MIN_H = 1100, 660   # 允许缩到的最小尺寸
@@ -328,6 +328,7 @@ class App(_BASE):
 
         # 第 0 页是时长统计：打开程序默认停留在这里
         self.tab_duration = DurationTab(self.stack, os.path.join(HERE, "output"))
+        self.tab_duration.on_options_changed = self._save_settings    # 勾选即落盘
         self.tab_rename = RenameTab(self.stack, os.path.join(HERE, "config.json"))
         self.pages = (self.tab_duration, self.tab_rename)
 

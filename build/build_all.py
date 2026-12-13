@@ -15,7 +15,7 @@ INNO = os.path.join(os.path.dirname(ROOT), "_inno", "ISCC.exe")
 
 
 def run(cmd, env=None):
-    print("»", " ".join(cmd[:3]), "...")
+    print(">>", " ".join(cmd[:3]), "...", flush=True)
     r = subprocess.run(cmd, cwd=ROOT, env=env)
     if r.returncode != 0:
         sys.exit("失败，退出码 %d" % r.returncode)
