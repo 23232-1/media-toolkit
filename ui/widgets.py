@@ -8,6 +8,7 @@
 import os
 import tkinter as tk
 from tkinter import filedialog, ttk
+import tkinter.font as tkfont
 
 from . import theme as T
 
@@ -255,30 +256,53 @@ def configure_tree_style(style):
 
 
 
-def fit_columns(tree, widths, stretch=None):
-    """容器多出来的宽度按比例补给指定列，让表格铺满区域。
-
-    stretch: 参与拉伸的列下标列表；None 表示全部列。
-    """
-    idx = list(range(len(widths))) if stretch is None else list(stretch)
+def fit_columns(tree, ncols, stretch=None):
+    """容器比列宽总和大时，把余量平分给 stretch 指定的列。"""
+    idx = list(range(ncols)) if stretch is None else list(stretch)
     if not idx:
         return
-    holder = {"w": list(widths), "idx": idx}
 
     def _on_conf(e):
-        total = sum(holder["w"])
+        try:
+            cur = list(tree.get_column_widths())
+        except Exception:
+            return
+        total = sum(cur)
         if e.width <= total + T.S(4):
             return
-        extra = (e.width - total - T.S(4)) // len(holder["idx"])
+        extra = (e.width - total - T.S(4)) // len(idx)
         if extra <= 0:
             return
-        new_w = list(holder["w"])
-        for i in holder["idx"]:
-            new_w[i] += extra
-        holder["w"] = new_w
+        for i in idx:
+            if i < len(cur):
+                cur[i] += extra
         try:
-            tree.set_column_widths(new_w)
+            tree.set_column_widths(cur)
         except Exception:
             pass
 
     tree.bind("<Configure>", _on_conf, add="+")
+
+
+def autofit_columns(tree, heads, pad=None):
+    """按「表头与所有单元格文本里最长的那个」重设列宽。"""
+    pad = T.S(14) if pad is None else pad
+    try:
+        data = tree.get_sheet_data()
+    except Exception:
+        return
+    if not data:
+        return
+    f = tkfont.Font(font=T.font(11))
+    hf = tkfont.Font(font=T.font(11, bold=True))
+    widths = []
+    for j, head in enumerate(heads):
+        need = hf.measure(head)
+        for row in data:
+            if j < len(row):
+                need = max(need, f.measure(str(row[j] or "")))
+        widths.append(need + pad)
+    try:
+        tree.set_column_widths(widths)
+    except Exception:
+        pass

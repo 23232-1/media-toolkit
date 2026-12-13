@@ -209,7 +209,8 @@ class DurationTab(ttk.Frame):
             heads["d%d" % i] = "文件夹%d" % (i + 1)
         widths = _fit_heading(widths, heads)
 
-        self.tree.headers([heads[c] for c in cols])
+        self._heads = [heads[c] for c in cols]
+        self.tree.headers(self._heads)
         # tksheet 的列宽依赖 col_positions，空表时设置会越界，
         # 先用一行占位数据把列建出来
         self.tree.set_sheet_data([[""] * len(cols)])
@@ -219,7 +220,7 @@ class DurationTab(ttk.Frame):
         grow = [i for i, c in enumerate(cols)
                 if c in ("file", "channel")
                 or (c.startswith("d") and c[1:].isdigit())]
-        W.fit_columns(self.tree, [widths[c] for c in cols], grow)
+        W.fit_columns(self.tree, len(cols), grow)
         # 注：tksheet 的 hide_columns 与 set_column_widths 组合会触发
         # column_headers 索引越界，这里不隐藏列，超宽时横向滚动
         self._sheet_reset()
@@ -448,6 +449,8 @@ class DurationTab(ttk.Frame):
             pass
 
     def _finish(self):
+        # 数据齐了再按最长的单元格重设列宽
+        W.autofit_columns(self.tree, self._heads)
         self._apply_auto_dedup()
         try:
             self.tree.set_currently_selected(0, 0)

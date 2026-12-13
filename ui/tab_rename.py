@@ -266,13 +266,14 @@ class RenameTab(ttk.Frame):
             need = hf.measure(heads[c]) + T.S(HEAD_PAD) if hf is not None else 0
             # 默认列宽贴合表头文字，内容超长可在表头边界拖动加宽
             widths.append(need)
-        self.tree.headers([heads[c] for c in self.cols])
+        self._heads = [heads[c] for c in self.cols]
+        self.tree.headers(self._heads)
         # tksheet 的列宽依赖 col_positions，空表时设置会越界，先垫一行占位
         self.tree.set_sheet_data([[""] * len(self.cols)])
         self.tree.set_column_widths(widths)
         self.tree.align_columns(list(range(len(self.cols))), "center",
                                 align_header=True)
-        W.fit_columns(self.tree, widths,
+        W.fit_columns(self.tree, len(self.cols),
                       [i for i, c in enumerate(self.cols)
                        if c in ("old", "new", "where")])
 
@@ -454,6 +455,7 @@ class RenameTab(ttk.Frame):
             self.tree.set_currently_selected(0, 0)
         except Exception:
             pass
+        W.autofit_columns(self.tree, self._heads)
         dup = self.store.number_spec() is None and pending > 1
         if dup:
             msg += "　·　未填起始编号，%d 个对象会重名" % pending
