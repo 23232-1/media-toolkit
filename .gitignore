@@ -23,3 +23,4 @@ preview_multicam.png
 # 临时调试脚本
 _*.py
 _*.png
+settings.json

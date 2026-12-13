@@ -2,9 +2,8 @@
 """统一的表格导出（Excel / CSV）。"""
 
 import csv
-import os
-import tempfile
 import datetime
+import os
 
 HEADER_BG = "1F3A5F"
 TITLE_BG = "16243D"

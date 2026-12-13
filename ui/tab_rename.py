@@ -48,6 +48,7 @@ class RenameTab(ttk.Frame):
         self.source_paths = []   # 用户拖入的原始路径
         self.plan = []
         self._stale = False   # 曾因必填项缺失清空过预览
+        self._loading = False  # 正在把 store 灌进控件，此时不回写
 
         self._build()
         self._load_rules_to_ui()

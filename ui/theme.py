@@ -3,21 +3,16 @@
 
 # ---------------- 配色（全部走 Windows 系统色，跟随系统主题） ----------------
 BG = "SystemButtonFace"
-PANEL = "SystemWindow"
-LINE = "System3dDarkShadow"
 TEXT = "SystemWindowText"
 DIM = "SystemGrayText"
 MUTED = "SystemGrayText"
 ACCENT = "SystemHighlight"
-ACCENT_DARK = "SystemHighlight"
-ACCENT_LIGHT = "SystemHighlight"
-TITLE_BG = "SystemButtonFace"
-TITLE_BG2 = "SystemButtonFace"
 OK = "#1a7f37"
 WARN = "#b45309"
 ERR = "#c62828"
-ZEBRA = "SystemWindow"
-SELECT = "SystemHighlight"
+# 自定义标签栏：选中项与内容区连成一片
+TAB_ON_BG = "#dbe6f6"
+TAB_ON_FG = "#17365d"
 
 # 状态栏文字颜色：kind -> color
 STATUS_COLORS = {

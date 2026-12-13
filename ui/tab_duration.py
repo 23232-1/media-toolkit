@@ -74,6 +74,8 @@ class DurationTab(ttk.Frame):
         self.n_dirs = 1
         self._q = queue.Queue()
         self._worker = None
+        self._fast_used = False   # 本轮是否用快速模式（主线程快照，供状态栏用）
+        self._run_fast = False    # 本轮快速模式开关（主线程快照，工作线程只读它）
         self.var_auto = tk.BooleanVar(value=True)
         self.var_dedup = tk.BooleanVar(value=True)
         self.var_fast = tk.BooleanVar(value=True)
@@ -263,7 +265,9 @@ class DurationTab(ttk.Frame):
         self._status("正在读取 %d 个文件…" % len(self.files))
         self.bar.configure(value=0, maximum=max(1, len(self.files)))
         self.bar.pack(side="right")
-        self._fast_used = self.var_fast.get()
+        # Tk 变量只能在主线程读，这里取快照，工作线程只读快照
+        self._run_fast = bool(self.var_fast.get())
+        self._fast_used = self._run_fast
         self._worker = threading.Thread(target=self._run, daemon=True)
         self._worker.start()
 
@@ -291,7 +295,7 @@ class DurationTab(ttk.Frame):
         # 2) MCAP 并行（IO 密集，线程池足够）
         #    办公机多为老双核/四核 + 机械盘，并发不宜超过核数，也不超过 4
         if mcaps:
-            fast = self.var_fast.get()
+            fast = self._run_fast
             fn = read_mcap_fast if fast else read_mcap
             cores = os.cpu_count() or 2
             cap = 4 if fast else min(4, max(2, cores))
@@ -370,7 +374,7 @@ class DurationTab(ttk.Frame):
     # ---------------- 队列 ----------------
     def _poll(self):
         try:
-            while True:
+            for _ in range(300):          # 限流：避免一次刷几千行卡住界面
                 item = self._q.get_nowait()
                 kind = item[0]
                 a = item[1] if len(item) > 1 else None
@@ -410,7 +414,7 @@ class DurationTab(ttk.Frame):
         self._refresh_totals()
         self.bar.pack_forget()
 
-        tail = "  ·  快速模式（时长取全局值）" if getattr(self, "_fast_used", False) else ""
+        tail = "  ·  快速模式（时长取全局值）" if self._fast_used else ""
         if self.var_auto.get() and self.rows:
             path = self._export_excel(silent=True)
             if path:

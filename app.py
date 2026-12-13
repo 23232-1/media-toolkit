@@ -34,6 +34,7 @@ except Exception:
     _BASE = tk.Tk
     DND_OK = False
 
+from core import settings as app_settings
 from core import updater
 from ui import theme as T
 from ui import widgets as W
@@ -41,7 +42,10 @@ from ui.tab_duration import DurationTab
 from ui.tab_rename import RenameTab
 
 APP_TITLE = "音视频工具集"
-APP_VER = "v1.5.2"
+APP_VER = "v1.5.3"
+
+WIN_W, WIN_H = 1450, 810   # 默认窗口尺寸（设计像素）
+MIN_W, MIN_H = 1100, 660   # 允许缩到的最小尺寸
 
 
 def _windows_note():
@@ -90,7 +94,7 @@ class App(_BASE):
         super().__init__()
         T.init(self)
         self.title("%s %s" % (APP_TITLE, APP_VER))
-        self._center(1450, 810)
+        self._center(WIN_W, WIN_H)
         self.report_callback_exception = self._on_error
 
         style = ttk.Style(self)
@@ -102,14 +106,13 @@ class App(_BASE):
                 continue
         W.configure_tree_style(style)
 
-        self._build_menu()
         self._build_tabs()
+        self._build_menu()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _on_close(self):
         try:
             self.tab_rename.save_config()
-            self.tab_rename.store.save()
         except Exception:
             pass
         self.destroy()
@@ -120,10 +123,36 @@ class App(_BASE):
         w = min(w, int(sw * 0.92))
         h = min(h, int(sh * 0.88))
         self.geometry("%dx%d+%d+%d" % (w, h, (sw - w) // 2, (sh - h) // 3))
-        self.minsize(1100, 660)
-
+        self.minsize(MIN_W, MIN_H)
 
     # ---------------- 全局拖拽 ----------------
+    def _apply_duration_defaults(self):
+        """把设置里的默认勾选套到时长统计页。"""
+        t = self.tab_duration
+        t.var_dedup.set(bool(self.settings.get("duration_dedup", True)))
+        t.var_fast.set(bool(self.settings.get("duration_fast", True)))
+        t.var_auto.set(bool(self.settings.get("duration_auto", True)))
+
+    def _save_settings(self):
+        """时长统计的默认勾选 + 默认启动页写入 settings.json。"""
+        data = {
+            "default_tab": self.var_def_tab.get(),
+            "duration_dedup": bool(self.tab_duration.var_dedup.get()),
+            "duration_fast": bool(self.tab_duration.var_fast.get()),
+            "duration_auto": bool(self.tab_duration.var_auto.get()),
+        }
+        self.settings.update(data)
+        if not app_settings.save(self.settings_path, data):
+            messagebox.showwarning("设置", "写入 settings.json 失败，本次改动只在当前会话生效。",
+                                   parent=self)
+
+    def _save_rename(self):
+        """重命名的选项沿用 config.json，改完立刻落盘。"""
+        if not self.tab_rename.save_config():
+            messagebox.showwarning(
+                "设置", "写入 config.json 失败，本次改动只在当前会话生效。",
+                parent=self)
+
     def _bind_global_drop(self):
         """让整个窗口都能接收拖入的文件 / 文件夹，而不只是拖拽区。"""
         def walk(w):
@@ -143,17 +172,14 @@ class App(_BASE):
         out = W.parse_drop_paths(self.tk, event.data)
         if not out:
             return "copy"
-        try:
-            idx = self.nb.index(self.nb.select())
-        except Exception:  # 尚未选中任何标签页时按时长统计页处理
-            idx = 1
-        tab = self.tab_rename if idx == 0 else self.tab_duration
+        tab = self.tab_rename if getattr(self, "_tab_idx", 0) == 1 else self.tab_duration
         tab._on_paths(out)
         return "copy"
 
     def _build_menu(self):
         menubar = tk.Menu(self)
 
+        # ---- 文件 ----
         m_file = tk.Menu(menubar, tearoff=0)
         m_file.add_command(label="选择目录…", command=lambda: self._pick("dir"))
         m_file.add_command(label="选择文件…", command=lambda: self._pick("file"))
@@ -161,6 +187,40 @@ class App(_BASE):
         m_file.add_command(label="退出", command=self._on_close)
         menubar.add_cascade(label="文件", menu=m_file)
 
+        # ---- 设置（菜单栏一级项，直接用勾选/单选，不弹窗）----
+        m_set = tk.Menu(menubar, tearoff=0)
+
+        m_set.add_radiobutton(label="打开时显示：时长统计", variable=self.var_def_tab,
+                              value="duration", command=self._save_settings)
+        m_set.add_radiobutton(label="打开时显示：重命名", variable=self.var_def_tab,
+                              value="rename", command=self._save_settings)
+        m_set.add_separator()
+
+        d = self.tab_duration
+        m_set.add_checkbutton(label="多视角视频只计一次", variable=d.var_dedup,
+                              command=self._save_settings)
+        m_set.add_checkbutton(label="快速模式（只读摘要）", variable=d.var_fast,
+                              command=self._save_settings)
+        m_set.add_checkbutton(label="读取后自动导出 Excel", variable=d.var_auto,
+                              command=self._save_settings)
+        m_set.add_separator()
+
+        r = self.tab_rename
+        m_set.add_checkbutton(label="随机打乱顺序", variable=r.var_shuffle,
+                              command=self._save_rename)
+        m_set.add_checkbutton(label="跳过已符合规则的文件", variable=r.var_skip,
+                              command=self._save_rename)
+        m_mode = tk.Menu(m_set, tearoff=0)
+        for label, val in (("音视频文件", "file"), ("文件夹", "dir"),
+                           ("文件和文件夹", "both")):
+            m_mode.add_radiobutton(label=label, variable=r.var_mode, value=val,
+                                   command=self._save_rename)
+        m_set.add_cascade(label="改名对象", menu=m_mode)
+
+        menubar.add_cascade(label="设置", menu=m_set)
+        self.m_set = m_set
+
+        # ---- 帮助 ----
         m_help = tk.Menu(menubar, tearoff=0)
         m_help.add_command(label="使用说明", command=self._open_manual)
         m_help.add_separator()
@@ -249,27 +309,67 @@ class App(_BASE):
 
     def _pick(self, kind="dir"):
         """菜单入口：当前页选目录或选文件。"""
-        try:
-            idx = self.nb.index(self.nb.select())
-        except Exception:  # 尚未选中任何标签页时按时长统计页处理
-            idx = 1
-        drop = self.tab_rename.drop if idx == 0 else self.tab_duration.drop
+        drop = (self.tab_rename.drop if getattr(self, "_tab_idx", 0) == 1
+                else self.tab_duration.drop)
         if kind == "file":
             drop.pick_files()
         else:
             drop.pick_dir()
 
     def _build_tabs(self):
-        self.nb = ttk.Notebook(self)
-        self.nb.pack(fill="both", expand=True, padx=T.S(6), pady=T.S(6))
+        # ttk.Notebook 的标签宽度由文字决定、撑不满整行，这里自己画一条等宽标签栏
+        self.tabbar = ttk.Frame(self)
+        self.tabbar.pack(fill="x", padx=T.S(6), pady=(T.S(8), 0))
+        for i in (0, 1):
+            self.tabbar.columnconfigure(i, weight=1, uniform="tab")
 
-        self.tab_rename = RenameTab(self.nb, os.path.join(HERE, "config.json"))
-        self.tab_duration = DurationTab(self.nb, os.path.join(HERE, "output"))
+        self.stack = ttk.Frame(self)
+        self.stack.pack(fill="both", expand=True, padx=T.S(6), pady=(0, T.S(6)))
 
-        self.nb.add(self.tab_rename, text="  重命名  ")
-        self.nb.add(self.tab_duration, text="  时长统计  ")
-        self.nb.select(1)
+        # 第 0 页是时长统计：打开程序默认停留在这里
+        self.tab_duration = DurationTab(self.stack, os.path.join(HERE, "output"))
+        self.tab_rename = RenameTab(self.stack, os.path.join(HERE, "config.json"))
+        self.pages = (self.tab_duration, self.tab_rename)
+
+        self._tab_btns = []
+        for i, label in enumerate(("时长统计", "重命名")):
+            b = tk.Button(self.tabbar, text=label,
+                          command=lambda k=i: self.show_tab(k),
+                          relief="groove", bd=1, cursor="hand2",
+                          font=T.font(11), padx=T.S(8), pady=T.S(6))
+            b.grid(row=0, column=i, sticky="ew",
+                   padx=(T.S(1), T.S(1)), pady=(0, 0))
+            self._tab_btns.append(b)
+
+        # 应用级设置（默认启动页 + 时长统计的默认勾选）
+        self.settings_path = os.path.join(HERE, "settings.json")
+        self.settings = app_settings.load(self.settings_path)
+        self.var_def_tab = tk.StringVar(value=self.settings.get("default_tab", "duration"))
+
+        self._apply_duration_defaults()
+        self.show_tab(1 if self.var_def_tab.get() == "rename" else 0)
         self._bind_global_drop()
+
+    def show_tab(self, idx):
+        """切换标签页（0 = 时长统计，1 = 重命名）。"""
+        self._tab_idx = idx
+        for i, page in enumerate(self.pages):
+            if i == idx:
+                page.pack(fill="both", expand=True)
+            else:
+                page.pack_forget()
+            self._paint_tab(self._tab_btns[i], i == idx)
+
+    def _paint_tab(self, btn, on):
+        """选中的标签去掉边框、与内容区连成一片；未选中的保持凸起。"""
+        if on:
+            btn.configure(background=T.TAB_ON_BG, foreground=T.TAB_ON_FG,
+                          activebackground=T.TAB_ON_BG,
+                          font=T.font(11, bold=True), relief="flat", bd=0)
+        else:
+            btn.configure(background=T.BG, foreground=T.TEXT,
+                          activebackground=T.BG,
+                          font=T.font(11), relief="groove", bd=1)
 
     # ---------------- 异常 ----------------
     def _on_error(self, exc, val, tb):
@@ -328,7 +428,7 @@ def main():
         rename_mode = "--rename" in sys.argv
         paths = [p for p in sys.argv[1:] if os.path.exists(p)]
         if rename_mode:
-            app.nb.select(0)
+            app.show_tab(1)
             if paths:
                 app.after(300, lambda: app.tab_rename._on_paths(paths))
         elif paths:
