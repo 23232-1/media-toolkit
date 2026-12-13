@@ -18,6 +18,11 @@ DEFAULT_RULES = {
     "task": "",
     "date": "",
     "start_num": "",
+    "separator": " ",     # 段间分隔符
+    "date_sep": "-",      # 日期内部分隔符（空 = 20261213）
+    "mode": "file",      # 重命名对象：file / dir / both
+    "shuffle": False,    # 随机打乱顺序
+    "skip": True,        # 跳过已符合规则的文件
 }
 
 

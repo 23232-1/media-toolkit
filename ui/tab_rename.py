@@ -270,6 +270,10 @@ class RenameTab(ttk.Frame):
             self.var_start.set(self.store.get("start_num"))
             self.var_sep.set(self.store.separator())
             self.var_dsep.set(self.store.date_sep())
+            mode = self.store.get("mode", "file") or "file"
+            self.var_mode.set(mode if mode in ("file", "dir", "both") else "file")
+            self.var_shuffle.set(bool(self.store.current.get("shuffle", False)))
+            self.var_skip.set(bool(self.store.current.get("skip", True)))
         finally:
             self._loading = False
         self._refresh_example()
@@ -281,6 +285,9 @@ class RenameTab(ttk.Frame):
         self.store.current["separator"] = self.var_sep.get()
         self.store.current["date_sep"] = self.var_dsep.get()
         self.store.current["start_num"] = self.var_start.get().strip()
+        self.store.current["mode"] = self.var_mode.get() or "file"
+        self.store.current["shuffle"] = bool(self.var_shuffle.get())
+        self.store.current["skip"] = bool(self.var_skip.get())
 
     def _example_suffix(self):
         """示例后缀：优先用第一个目标的后缀，没有目标时按模式猜。"""
@@ -431,6 +438,8 @@ class RenameTab(ttk.Frame):
         return os.path.dirname(str(path))
 
     def _run(self):
+        # 「执行重命名」是用户认可当前配置的动作，在这里落盘
+        self.save_config()
         if self.store.rule_empty():
             messagebox.showwarning("提示", EMPTY_RULE_HINT)
             return
