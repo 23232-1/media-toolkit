@@ -42,7 +42,7 @@ from ui.tab_duration import DurationTab
 from ui.tab_rename import RenameTab
 
 APP_TITLE = "音视频工具集"
-APP_VER = "v1.5.6"
+APP_VER = "v1.5.7"
 
 WIN_W, WIN_H = 1450, 810   # 默认窗口尺寸（设计像素）
 MIN_W, MIN_H = 1100, 660   # 允许缩到的最小尺寸
@@ -197,7 +197,7 @@ class App(_BASE):
         m_set.add_separator()
 
         d = self.tab_duration
-        m_set.add_checkbutton(label="多视角视频只计一次", variable=d.var_dedup,
+        m_set.add_checkbutton(label="自动去重（多视角 / 同名音视频）", variable=d.var_dedup,
                               command=self._save_settings)
         m_set.add_checkbutton(label="快速模式（只读摘要）", variable=d.var_fast,
                               command=self._save_settings)

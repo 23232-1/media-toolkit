@@ -13,6 +13,7 @@ from tkinter import ttk, messagebox
 import tksheet
 
 from core import exporter
+from core.dedup import av_pair_key
 from core.media_probe import (MEDIA_EXTS, MCAP_EXT, kind_of, probe_media_batch)
 from core.mcap_reader import read_mcap, read_mcap_fast
 from . import theme as T
@@ -111,8 +112,12 @@ class DurationTab(ttk.Frame):
         W.make_button(bar, "打开输出目录", self._open_output).pack(
             side="left", padx=(T.S(6), 0))
         ttk.Frame(bar).pack(side="left", fill="x", expand=True)
-        W.make_check(bar, "多视角视频只计一次", self.var_dedup).pack(
-            side="left", padx=(0, T.S(14)))
+        W.make_check(bar, "自动去重（多视角 / 同名音视频）", self.var_dedup).pack(
+            side="left", padx=(0, T.S(3)))
+        link = tk.Label(bar, text="规则说明", fg=T.ACCENT, bg=T.BG, cursor="hand2",
+                        font=T.font(9))
+        link.pack(side="left", padx=(0, T.S(12)))
+        link.bind("<Button-1>", lambda e: self._show_dedup_rules())
         W.make_check(bar, "快速模式（只读摘要）", self.var_fast).pack(
             side="left", padx=(T.S(8), T.S(4)))
         W.make_check(bar, "读取后自动导出 Excel", self.var_auto).pack(side="left")
@@ -481,6 +486,25 @@ class DurationTab(ttk.Frame):
             groups.setdefault((os.path.normcase(grand), bucket), []).append(i)
         return groups
 
+    def _show_dedup_rules(self):
+        """弹出「自动去重」用到哪几条规则。"""
+        messagebox.showinfo(
+            "自动去重规则",
+            "勾选后，以下三条规则生效：\n\n"
+            "1. MCAP 多通道\n"
+            "   同一个 mcap 里多路相机拍同一段时间，按文件只计一次。\n"
+            "   （这一条始终生效，不受本开关影响）\n\n"
+            "2. 散装多视角视频\n"
+            "   上级目录相同、时长相差不到 0.5 秒、分散在不同子目录的视频，\n"
+            "   按同一段录制只计一次，取最长的一路。\n\n"
+            "3. 同名视频 + 音频\n"
+            "   同一目录下主干同名（如 rec_001.mp4 与 rec_001.wav），\n"
+            "   视为同一段录制只计一次，取两者中较长的时长。\n"
+            "   视频被加密读不出时长时，靠这条用音频补上。\n\n"
+            "表格仍保留每一行明细，只有底部汇总去重；\n"
+            "需要临时排除某一行，双击「计入」列改成 ✗ 即可。",
+            parent=self)
+
     def _apply_auto_dedup(self):
         """按自动规则预置每行的「计入」状态，用户之后双击可以改。"""
         for r in self.rows:
@@ -526,9 +550,9 @@ class DurationTab(ttk.Frame):
         for i, r in enumerate(self.rows):
             if r.kind not in ("video", "audio"):
                 continue
-            p = os.path.abspath(r.path or r.rel_path)
-            key = (os.path.normcase(os.path.dirname(p)),
-                   os.path.normcase(os.path.splitext(os.path.basename(p))[0]))
+            key = av_pair_key(r.path or r.rel_path)
+            if key is None:          # 规则文件里约定：返回 None 表示不参与配对
+                continue
             by_stem.setdefault(key, []).append(i)
         for idxs in by_stem.values():
             if len(idxs) < 2:
